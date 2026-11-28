@@ -72,12 +72,14 @@ function createLiveSynthesizer(): SynthesizeLiveFn | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  // If a deployed Supabase Edge Function is configured, try it first within the
-  // cache-aside budget; fall back to local handler on any error.
   const supabaseUrl = process.env.SUPABASE_URL?.trim();
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
 
+  let forwardRequest = request;
+  let edgeAttempted = false;
+
   if (supabaseUrl && supabaseAnonKey) {
+    edgeAttempted = true;
     const rawBody = await request.text();
     try {
       const edgeRes = await fetch(
@@ -89,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
             Authorization: `Bearer ${supabaseAnonKey}`,
           },
           body: rawBody,
-          signal: AbortSignal.timeout(DEFAULT_VOICE_TIMEOUT_MS + 300),
+          signal: AbortSignal.timeout(DEFAULT_VOICE_TIMEOUT_MS),
         }
       );
       if (edgeRes.ok) {
@@ -99,25 +101,19 @@ export async function POST(request: Request): Promise<Response> {
         });
       }
     } catch {
-      // Fall through to local cache-aside handler.
+      // Edge function timed out or failed; return cached fallback immediately
+      // without paying a second 1.5s ElevenLabs latency budget.
     }
 
-    return handleVoiceSplitProposalRequest(
-      new Request(request.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: rawBody,
-      }),
-      {
-        synthesizeLive: createLiveSynthesizer(),
-        getCachedAudioUrl: getSupabaseStorageCacheUrl,
-        timeoutMs: DEFAULT_VOICE_TIMEOUT_MS,
-      }
-    );
+    forwardRequest = new Request(request.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rawBody,
+    });
   }
 
-  return handleVoiceSplitProposalRequest(request, {
-    synthesizeLive: createLiveSynthesizer(),
+  return handleVoiceSplitProposalRequest(forwardRequest, {
+    synthesizeLive: edgeAttempted ? null : createLiveSynthesizer(),
     getCachedAudioUrl: getSupabaseStorageCacheUrl,
     timeoutMs: DEFAULT_VOICE_TIMEOUT_MS,
   });

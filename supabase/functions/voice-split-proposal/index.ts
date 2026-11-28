@@ -34,14 +34,21 @@ function buildProposal(amountRaw: bigint, locale: VoiceLocale) {
   const savings = formatUsd(savingsRaw);
   const invest = formatUsd(investRaw);
 
+  const headline =
+    locale === "tl"
+      ? `Mungkahing 70/20/10 Payday Split ($${total} USDC)`
+      : `Proposed 70/20/10 Payday Split ($${total} USDC)`;
+
   const transcript =
     locale === "tl"
-      ? `Dumating na ang $${total} USDC bayad mula sa iyong US client! Narito ang mungkahing 70/20/10 Payday split: 70% Instant Cash Out ($${cashOut}) para sa GCash o bangko, 20% Protected Dollar Savings ($${savings}) sa mTBILL, at 10% Micro-Investing ($${invest}) sa mSPY. Educational budgeting assistant lamang ito at hindi financial advice.`
-      : `Your $${total} USDC payment from your US client has arrived! Here is your proposed 70/20/10 Payday split: 70% Instant Cash Out ($${cashOut}) to your local bank or GCash, 20% Protected Dollar Savings ($${savings}) in mTBILL, and 10% Micro-Investing ($${invest}) in mSPY. This is an educational budgeting assistant and not financial advice.`;
+      ? `Dumating na ang $${total} USDC bayad mula sa iyong US client! Narito ang mungkahing 70/20/10 Payday split: 70% Instant Cash Out ($${cashOut}) para sa GCash o lokal na bangko, 20% Protected Dollar Savings ($${savings}) sa mTBILL, at 10% Micro-Investing ($${invest}) sa mSPY.`
+      : `Your $${total} USDC payment from your US client has arrived! Here is your proposed 70/20/10 Payday split: 70% Instant Cash Out ($${cashOut}) to your local bank or GCash, 20% Protected Dollar Savings ($${savings}) in mTBILL, and 10% Micro-Investing ($${invest}) in mSPY.`;
 
   return {
     locale,
+    headline,
     transcript,
+    disclaimer: "Educational budgeting assistant; not financial advice.",
     split: {
       totalUsdc: total,
       cashOutUsdc: cashOut,

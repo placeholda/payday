@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import {
   DEFAULT_VOICE_LOCALE,
   buildSplitProposal,
+  normalizeVoiceLocale,
   type VoiceLocale,
 } from "../voice/split-proposal";
 import {
@@ -12,15 +13,26 @@ import {
 } from "../voice/voice-state";
 import type { VoiceSplitProposalResponse } from "../../api/voice/split-proposal/handler";
 
+const LOCALE_STORAGE_KEY = "payday.voiceLocale";
+
+function readPreferredLocale(): VoiceLocale {
+  if (typeof window === "undefined") return DEFAULT_VOICE_LOCALE;
+  try {
+    return normalizeVoiceLocale(
+      window.localStorage.getItem(LOCALE_STORAGE_KEY)
+    );
+  } catch {
+    return DEFAULT_VOICE_LOCALE;
+  }
+}
+
 function pickSpeechLang(locale: VoiceLocale): string {
   return locale === "tl" ? "fil-PH" : "en-US";
 }
 
 export function useVoiceSplitProposal(amountRaw: bigint | null) {
-  const [state, dispatch] = useReducer(
-    voiceStateReducer,
-    DEFAULT_VOICE_LOCALE,
-    createInitialVoiceState
+  const [state, dispatch] = useReducer(voiceStateReducer, undefined, () =>
+    createInitialVoiceState(readPreferredLocale())
   );
   const requestIdRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -106,6 +118,7 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
       audio.onerror = () => {
         // If cached MP3 URL isn't populated yet, fall back to browser TTS seamlessly.
         audioRef.current = null;
+        dispatch({ type: "FALLBACK_TO_SPEECH" });
         speakWithBrowserFallback(transcript, locale);
       };
 
@@ -180,6 +193,11 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
   const setLocale = useCallback(
     (nextLocale: VoiceLocale) => {
       stopAllPlayback();
+      try {
+        window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
+      } catch {
+        // Ignore storage errors in restricted browsing contexts.
+      }
       dispatch({ type: "SET_LOCALE", locale: nextLocale });
     },
     [stopAllPlayback]

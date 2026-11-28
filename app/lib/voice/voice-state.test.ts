@@ -77,4 +77,25 @@ describe("voiceStateReducer", () => {
     });
     expect(state.playbackStatus).toBe("ended");
   });
+
+  it("clears failed audioUrl and switches source to speech on FALLBACK_TO_SPEECH", () => {
+    let state = createInitialVoiceState("tl");
+    state = voiceStateReducer(state, {
+      type: "FETCH_STARTED",
+      requestId: 1,
+      locale: "tl",
+    });
+    state = voiceStateReducer(state, {
+      type: "FETCH_SUCCEEDED",
+      requestId: 1,
+      locale: "tl",
+      audioUrl:
+        "https://example.supabase.co/storage/v1/object/public/voice-cache/split-proposal-tl.mp3",
+      source: "cache",
+    });
+    state = voiceStateReducer(state, { type: "FALLBACK_TO_SPEECH" });
+
+    expect(state.audioUrl).toBeNull();
+    expect(state.source).toBe("speech");
+  });
 });

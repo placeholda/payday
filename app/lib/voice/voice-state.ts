@@ -24,6 +24,7 @@ export type VoiceStateEvent =
       source: VoiceAudioSource;
     }
   | { type: "FETCH_FAILED"; requestId: number }
+  | { type: "FALLBACK_TO_SPEECH" }
   | { type: "PLAYBACK_CHANGED"; status: PlaybackStatus };
 
 export function createInitialVoiceState(
@@ -86,6 +87,14 @@ export function voiceStateReducer(
       return {
         ...state,
         isLoading: false,
+        audioUrl: null,
+        source: "speech",
+      };
+
+    case "FALLBACK_TO_SPEECH":
+      return {
+        ...state,
+        audioUrl: null,
         source: "speech",
       };
 
