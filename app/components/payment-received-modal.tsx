@@ -114,7 +114,9 @@ export function PaymentReceivedModal({
             </a>
           ) : (
             <span className="text-xs text-muted">
-              No onchain transfer required for fallback preview
+              {payment.source === "onchain"
+                ? "Confirmed on Solana Devnet"
+                : "No onchain transfer required for fallback preview"}
             </span>
           )}
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { SALARY_AMOUNT_USDC } from "../lib/salary/spl-token";
+
 type SalaryFaucetBannerProps = {
   isListening: boolean;
   isSimulating: boolean;
@@ -48,8 +50,8 @@ export function SalaryFaucetBanner({
             className="min-h-10 cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSimulating
-              ? "Sending $400 USDC..."
-              : "Simulate Incoming Salary ($400 USDC)"}
+              ? `Sending $${SALARY_AMOUNT_USDC} USDC...`
+              : `Simulate Incoming Salary ($${SALARY_AMOUNT_USDC} USDC)`}
           </button>
 
           <button

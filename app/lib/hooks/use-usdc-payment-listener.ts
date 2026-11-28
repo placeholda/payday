@@ -5,11 +5,13 @@ import type { Address } from "@solana/kit";
 import { toast } from "sonner";
 import { useSolanaClient } from "../solana-client-context";
 import {
+  SALARY_AMOUNT_USDC,
   decodeSplTokenAccountAmount,
   findAssociatedTokenAddress,
   getUsdcMintAddress,
 } from "../salary/spl-token";
 import {
+  DEFAULT_SALARY_SENDER,
   createInitialPaymentIngestionState,
   paymentIngestionReducer,
 } from "../salary/payment-ingestion";
@@ -38,6 +40,7 @@ export function useUsdcPaymentListener(owner?: Address) {
     message: string;
   } | null>(null);
   const ataRef = useRef<Address | null>(null);
+  const initialSnapshotRef = useRef<Promise<void> | null>(null);
 
   const isListening = Boolean(owner && listeningOwner === owner);
   const faucetError =
@@ -61,6 +64,7 @@ export function useUsdcPaymentListener(owner?: Address) {
   useEffect(() => {
     dispatch({ type: "WALLET_CHANGED" });
     ataRef.current = null;
+    initialSnapshotRef.current = null;
 
     if (!owner) {
       return;
@@ -69,18 +73,27 @@ export function useUsdcPaymentListener(owner?: Address) {
     let cancelled = false;
     const abortController = new AbortController();
 
-    const startListening = async () => {
+    const loadInitialSnapshot = async (): Promise<Address | null> => {
       const mint = getUsdcMintAddress();
       const ata = await findAssociatedTokenAddress(owner, mint);
-      if (cancelled) return;
+      if (cancelled) return null;
       ataRef.current = ata;
 
       const initialBalance = await fetchAtaBalance(ata);
-      if (cancelled) return;
+      if (cancelled) return null;
       dispatch({
         type: "ONCHAIN_BALANCE_OBSERVED",
         balanceRaw: initialBalance,
       });
+      return ata;
+    };
+
+    const snapshotPromise = loadInitialSnapshot();
+    initialSnapshotRef.current = snapshotPromise.then(() => undefined);
+
+    const startListening = async () => {
+      const ata = await snapshotPromise;
+      if (!ata || cancelled) return;
 
       try {
         const notifications = await client.rpcSubscriptions
@@ -136,7 +149,15 @@ export function useUsdcPaymentListener(owner?: Address) {
     setFaucetErrorState(null);
 
     try {
-      toast.info("Dispatching $400 Devnet USDC from US Client...");
+      // Ensure baseline snapshot is recorded before dispatching so the first
+      // transfer is never absorbed as the initial balance.
+      if (initialSnapshotRef.current) {
+        await initialSnapshotRef.current;
+      }
+
+      toast.info(
+        `Dispatching $${SALARY_AMOUNT_USDC} Devnet USDC from ${DEFAULT_SALARY_SENDER}...`
+      );
       const response = await fetch("/api/faucet/salary", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -12,7 +12,6 @@ export type ReceivedPayment = {
 };
 
 export type PaymentIngestionState = {
-  baselineRaw: bigint | null;
   latestBalanceRaw: bigint | null;
   pendingSignature: string | null;
   receivedPayment: ReceivedPayment | null;
@@ -27,7 +26,6 @@ export type PaymentIngestionEvent =
 
 export function createInitialPaymentIngestionState(): PaymentIngestionState {
   return {
-    baselineRaw: null,
     latestBalanceRaw: null,
     pendingSignature: null,
     receivedPayment: null,
@@ -43,16 +41,29 @@ export function paymentIngestionReducer(
       return createInitialPaymentIngestionState();
 
     case "FAUCET_DISPATCHED":
+      if (
+        state.receivedPayment &&
+        state.receivedPayment.source === "onchain" &&
+        !state.receivedPayment.signature
+      ) {
+        return {
+          ...state,
+          pendingSignature: null,
+          receivedPayment: {
+            ...state.receivedPayment,
+            signature: event.signature,
+          },
+        };
+      }
       return {
         ...state,
         pendingSignature: event.signature,
       };
 
     case "ONCHAIN_BALANCE_OBSERVED": {
-      if (state.baselineRaw === null || state.latestBalanceRaw === null) {
+      if (state.latestBalanceRaw === null) {
         return {
           ...state,
-          baselineRaw: event.balanceRaw,
           latestBalanceRaw: event.balanceRaw,
         };
       }

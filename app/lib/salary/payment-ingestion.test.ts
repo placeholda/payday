@@ -13,9 +13,34 @@ describe("paymentIngestionReducer", () => {
       balanceRaw: 1_200_000_000n,
     });
 
-    expect(afterLoad.baselineRaw).toBe(1_200_000_000n);
     expect(afterLoad.latestBalanceRaw).toBe(1_200_000_000n);
     expect(afterLoad.receivedPayment).toBeNull();
+  });
+
+  it("attaches the faucet signature if WebSocket confirmation arrives before the HTTP response", () => {
+    let state = createInitialPaymentIngestionState();
+    state = paymentIngestionReducer(state, {
+      type: "ONCHAIN_BALANCE_OBSERVED",
+      balanceRaw: 0n,
+    });
+    // WebSocket notification arrives first
+    state = paymentIngestionReducer(state, {
+      type: "ONCHAIN_BALANCE_OBSERVED",
+      balanceRaw: 400_000_000n,
+    });
+    expect(state.receivedPayment?.source).toBe("onchain");
+    expect(state.receivedPayment?.signature).toBeUndefined();
+
+    // HTTP response arrives second with signature
+    state = paymentIngestionReducer(state, {
+      type: "FAUCET_DISPATCHED",
+      signature: "5LateSig111111111111111111111111111111111111",
+    });
+
+    expect(state.receivedPayment?.signature).toBe(
+      "5LateSig111111111111111111111111111111111111"
+    );
+    expect(state.pendingSignature).toBeNull();
   });
 
   it("transitions to payment received with the incoming delta when onchain balance increases", () => {
