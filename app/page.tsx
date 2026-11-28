@@ -6,13 +6,17 @@ import { toast } from "sonner";
 import { useActiveWallet } from "./lib/wallet/use-active-wallet";
 import { formatWalletOrigin } from "./lib/wallet/active-wallet";
 import { useBalance } from "./lib/hooks/use-balance";
+import { useUsdcPaymentListener } from "./lib/hooks/use-usdc-payment-listener";
 import { lamportsToSolString } from "./lib/lamports";
+import { formatUsdcAmount } from "./lib/salary/spl-token";
 import { useSolanaClient } from "./lib/solana-client-context";
 import { GridBackground } from "./components/grid-background";
 import { ThemeToggle } from "./components/theme-toggle";
 import { NetworkBadge } from "./components/network-badge";
 import { WalletButton } from "./components/wallet-button";
 import { WalletOptions } from "./components/wallet-options";
+import { SalaryFaucetBanner } from "./components/salary-faucet-banner";
+import { PaymentReceivedModal } from "./components/payment-received-modal";
 import { useCluster } from "./components/cluster-context";
 
 export default function Home() {
@@ -69,6 +73,7 @@ function ConnectedPanel() {
   const client = useSolanaClient();
   const address = active?.address;
   const balance = useBalance(address);
+  const salary = useUsdcPaymentListener(address);
   const [copied, setCopied] = useState(false);
 
   if (!active || !address) return null;
@@ -124,6 +129,14 @@ function ConnectedPanel() {
         </h1>
       </div>
 
+      <SalaryFaucetBanner
+        isListening={salary.isListening}
+        isSimulating={salary.isSimulating}
+        error={salary.faucetError}
+        onSimulateSalary={salary.simulateSalary}
+        onTriggerFallback={salary.triggerFallbackPayment}
+      />
+
       <div className="rounded-2xl border border-border-low bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-medium">Wallet</span>
@@ -146,13 +159,26 @@ function ConnectedPanel() {
           {address}
           <span className="ml-2 text-muted">{copied ? "Copied!" : "Copy"}</span>
         </button>
-        <p className="mt-4 font-mono text-3xl font-bold tabular-nums tracking-tight sm:text-4xl">
-          {balance.lamports != null
-            ? lamportsToSolString(balance.lamports)
-            : "\u2014"}
-          <span className="ml-1.5 text-lg font-normal text-muted">SOL</span>
-        </p>
+        <div className="mt-4 flex flex-wrap items-baseline gap-x-8 gap-y-2">
+          <p className="font-mono text-3xl font-bold tabular-nums tracking-tight sm:text-4xl">
+            {salary.usdcBalanceRaw != null
+              ? `$${formatUsdcAmount(salary.usdcBalanceRaw)}`
+              : "\u2014"}
+            <span className="ml-1.5 text-lg font-normal text-muted">USDC</span>
+          </p>
+          <p className="font-mono text-xl font-semibold tabular-nums tracking-tight text-muted">
+            {balance.lamports != null
+              ? lamportsToSolString(balance.lamports)
+              : "\u2014"}
+            <span className="ml-1 text-sm font-normal">SOL</span>
+          </p>
+        </div>
       </div>
+
+      <PaymentReceivedModal
+        payment={salary.receivedPayment}
+        onDismiss={salary.dismissPayment}
+      />
     </section>
   );
 }
