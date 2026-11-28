@@ -480,4 +480,39 @@ mod tests {
         );
         assert_custom_error(f.svm.send_transaction(tx), ERROR_INVALID_AMOUNT);
     }
+
+    #[test]
+    fn test_execute_split_succeeds_when_cash_out_and_settlement_share_account() {
+        let mut f = setup_split_fixture(SALARY_400_USDC);
+
+        let ix = create_execute_split_ix(
+            &f.owner.pubkey(),
+            &f.split_config_pda,
+            &f.user_usdc_account,
+            &f.cash_out_token_account,
+            &f.cash_out_token_account, // same mutable account as cash_out_token_account
+            &f.mtbill_mint,
+            &f.savings_token_account,
+            &f.mspy_mint,
+            &f.invest_token_account,
+            &f.mint_authority_pda,
+            SALARY_400_USDC,
+        );
+
+        let blockhash = f.svm.latest_blockhash();
+        let tx = Transaction::new_signed_with_payer(
+            &[ix],
+            Some(&f.owner.pubkey()),
+            &[&f.owner],
+            blockhash,
+        );
+        f.svm
+            .send_transaction(tx)
+            .expect("execute_split should not fail with ConstraintDuplicateMutableAccount (2040)");
+
+        assert_eq!(read_token_amount(&f.svm, &f.user_usdc_account), 0);
+        assert_eq!(read_token_amount(&f.svm, &f.cash_out_token_account), SALARY_400_USDC);
+        assert_eq!(read_token_amount(&f.svm, &f.savings_token_account), 80_000_000);
+        assert_eq!(read_token_amount(&f.svm, &f.invest_token_account), 40_000_000);
+    }
 }

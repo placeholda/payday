@@ -190,12 +190,14 @@ pub struct ExecuteSplit<'info> {
     pub user_usdc_account: Box<Account<'info, TokenAccount>>,
     #[account(
         mut,
+        dup,
         constraint = cash_out_token_account.key() == split_config.cash_out_destination @ PaydayError::InvalidDestination,
         constraint = cash_out_token_account.mint == user_usdc_account.mint @ PaydayError::InvalidDestination,
     )]
     pub cash_out_token_account: Box<Account<'info, TokenAccount>>,
     #[account(
         mut,
+        dup,
         constraint = settlement_usdc_account.mint == user_usdc_account.mint @ PaydayError::InvalidDestination,
         constraint = settlement_usdc_account.key() != user_usdc_account.key() @ PaydayError::InvalidDestination,
     )]

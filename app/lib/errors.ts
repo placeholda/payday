@@ -9,6 +9,14 @@ import {
   type VaultError,
 } from "../generated/vault";
 
+const PAYDAY_ERROR_MESSAGES: Record<number, string> = {
+  6000: "Split basis points must sum to exactly 10,000.",
+  6001: "Split amount must be greater than zero.",
+  6002: "Unauthorized caller for this split config.",
+  6003: "Destination token account does not match your split config.",
+  6004: "Arithmetic overflow while computing split amounts.",
+};
+
 const VAULT_ERROR_CODES: Record<number, VaultError> = {
   [VAULT_ERROR__VAULT_ALREADY_EXISTS]: VAULT_ERROR__VAULT_ALREADY_EXISTS,
   [VAULT_ERROR__INVALID_AMOUNT]: VAULT_ERROR__INVALID_AMOUNT,
@@ -20,11 +28,15 @@ export function parseTransactionError(err: unknown): string {
     return "Transaction was rejected by the wallet.";
   }
 
-  // Anchor custom program errors — use the Codama-generated error messages
+  // Anchor custom program errors
   if (
     isSolanaError(err, SOLANA_ERROR__INSTRUCTION_ERROR__CUSTOM) &&
     typeof err.context?.code === "number"
   ) {
+    const paydayMessage = PAYDAY_ERROR_MESSAGES[err.context.code];
+    if (paydayMessage) {
+      return paydayMessage;
+    }
     const vaultError = VAULT_ERROR_CODES[err.context.code];
     if (vaultError !== undefined) {
       return getVaultErrorMessage(vaultError);

@@ -159,4 +159,22 @@ describe("payday-protocol client builder", () => {
     expect(secondRun.instructions).toHaveLength(4);
     expect(DEFAULT_SPLIT_BPS.cashOutBps).toBe(7_000);
   });
+
+  it("uses distinct default off-ramp and settlement accounts that never collide with each other or the user wallet", async () => {
+    const defaultRun = await buildAtomicSplitTransactionInstructions({
+      owner: OWNER,
+      amountRaw: SALARY_AMOUNT_USDC_RAW,
+      splitConfigExists: false,
+    });
+
+    expect(defaultRun.accounts.cashOutUsdcAta).not.toBe(
+      defaultRun.accounts.settlementUsdcAta
+    );
+    expect(defaultRun.accounts.cashOutUsdcAta).not.toBe(
+      defaultRun.accounts.userUsdcAta
+    );
+    expect(defaultRun.accounts.settlementUsdcAta).not.toBe(
+      defaultRun.accounts.userUsdcAta
+    );
+  });
 });

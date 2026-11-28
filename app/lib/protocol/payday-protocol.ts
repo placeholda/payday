@@ -29,13 +29,14 @@ export const DEFAULT_MSPY_MINT = address(
   "FmjdiK8Yv9t6bW8toZhvGSpUC1FqzcV8FV4Gfqnb1XdT"
 );
 
-/** Default Devnet off-ramp / settlement liquidity owner wallet. */
+/** Default Devnet off-ramp recipient PDA (`["offramp_vault"]`) — distinct from user wallets and settlement. */
 export const DEFAULT_OFFRAMP_OWNER = address(
-  "4kDSX6pUkSMDXgKLMFVm1itSFfVDDcMQCSUb7cXsEFjP"
+  "8Zx6PsjccV7cjZDhRP5ac6JhTasEXQyygL4QSACh1Nzr"
 );
 
+/** Default Devnet mock-asset liquidity settlement PDA (`["mint_authority"]`). */
 export const DEFAULT_SETTLEMENT_OWNER = address(
-  "4kDSX6pUkSMDXgKLMFVm1itSFfVDDcMQCSUb7cXsEFjP"
+  "AooANF8RLfLbDz9onXP9znSeugvKi7QGbPeZ5BhQG2h1"
 );
 
 export const TOTAL_SPLIT_BPS = 10_000;
