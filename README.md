@@ -167,3 +167,4 @@ This uses [Codama](https://github.com/codama-idl/codama) to generate a type-safe
 - [Codama](https://github.com/codama-idl/codama) — client generation from IDL
 # payday
 # payday
+# payday
