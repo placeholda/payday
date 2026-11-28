@@ -1,0 +1,85 @@
+"use client";
+
+import {
+  createContext,
+  useContext,
+  useMemo,
+  type PropsWithChildren,
+} from "react";
+import { PollarProvider, usePollar } from "@pollar/react";
+import "@pollar/react/styles.css";
+import type { WalletInfo } from "@pollar/core";
+import { selectPollarSolanaWallet } from "./active-wallet";
+
+/**
+ * Thin bridge over `@pollar/react` so the rest of the app never calls
+ * `usePollar()` directly. When no publishable key is configured the Pollar
+ * path is reported as disabled instead of crashing the whole tree.
+ */
+type PollarAuthValue = {
+  enabled: boolean;
+  isAuthenticated: boolean;
+  /** The user's Solana embedded wallet, or null. */
+  solanaWallet: WalletInfo | null;
+  loginWithGoogle: () => void;
+  /** Opens Pollar's login modal, which handles the email OTP flow. */
+  openLoginModal: () => void;
+  logout: () => void;
+};
+
+const noop = () => {};
+
+const DISABLED: PollarAuthValue = {
+  enabled: false,
+  isAuthenticated: false,
+  solanaWallet: null,
+  loginWithGoogle: noop,
+  openLoginModal: noop,
+  logout: noop,
+};
+
+const PollarAuthContext = createContext<PollarAuthValue>(DISABLED);
+
+const POLLAR_API_KEY = process.env.NEXT_PUBLIC_POLLAR_API_KEY;
+
+function PollarBridge({ children }: PropsWithChildren) {
+  const { isAuthenticated, wallets, login, logout, openLoginModal } =
+    usePollar();
+
+  const value = useMemo<PollarAuthValue>(
+    () => ({
+      enabled: true,
+      isAuthenticated,
+      solanaWallet: selectPollarSolanaWallet(wallets),
+      loginWithGoogle: () => login({ provider: "google" }),
+      openLoginModal,
+      logout,
+    }),
+    [isAuthenticated, wallets, login, logout, openLoginModal]
+  );
+
+  return (
+    <PollarAuthContext.Provider value={value}>
+      {children}
+    </PollarAuthContext.Provider>
+  );
+}
+
+export function PollarAuthProvider({ children }: PropsWithChildren) {
+  if (!POLLAR_API_KEY) {
+    return (
+      <PollarAuthContext.Provider value={DISABLED}>
+        {children}
+      </PollarAuthContext.Provider>
+    );
+  }
+  return (
+    <PollarProvider client={{ apiKey: POLLAR_API_KEY }}>
+      <PollarBridge>{children}</PollarBridge>
+    </PollarProvider>
+  );
+}
+
+export function usePollarAuth() {
+  return useContext(PollarAuthContext);
+}

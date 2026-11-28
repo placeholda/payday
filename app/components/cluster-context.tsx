@@ -1,44 +1,21 @@
 "use client";
 
-import {
-  createContext,
-  useContext,
-  useState,
-  useCallback,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useCallback, type ReactNode } from "react";
 import type { ClusterMoniker } from "../lib/solana-client";
-import { CLUSTERS } from "../lib/solana-client";
 import { getExplorerUrl } from "../lib/explorer";
+
+/** Payday is pinned to Solana Devnet (ADR 0004). */
+export const APP_CLUSTER: ClusterMoniker = "devnet";
 
 type ClusterContextValue = {
   cluster: ClusterMoniker;
-  setCluster: (cluster: ClusterMoniker) => void;
   getExplorerUrl: (path: string) => string;
 };
 
 const ClusterContext = createContext<ClusterContextValue | null>(null);
 
-const STORAGE_KEY = "solana-cluster";
-function getInitialCluster(): ClusterMoniker {
-  if (typeof window === "undefined") return "devnet";
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored && CLUSTERS.includes(stored as ClusterMoniker)) {
-    return stored as ClusterMoniker;
-  }
-  return "devnet";
-}
-
-export { CLUSTERS };
-
 export function ClusterProvider({ children }: { children: ReactNode }) {
-  const [cluster, setClusterState] =
-    useState<ClusterMoniker>(getInitialCluster);
-
-  const setCluster = useCallback((c: ClusterMoniker) => {
-    setClusterState(c);
-    localStorage.setItem(STORAGE_KEY, c);
-  }, []);
+  const cluster = APP_CLUSTER;
 
   const explorerUrl = useCallback(
     (path: string) => getExplorerUrl(path, cluster),
@@ -46,9 +23,7 @@ export function ClusterProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <ClusterContext.Provider
-      value={{ cluster, setCluster, getExplorerUrl: explorerUrl }}
-    >
+    <ClusterContext.Provider value={{ cluster, getExplorerUrl: explorerUrl }}>
       {children}
     </ClusterContext.Provider>
   );
