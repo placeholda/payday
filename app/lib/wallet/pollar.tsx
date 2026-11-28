@@ -40,7 +40,7 @@ const DISABLED: PollarAuthValue = {
 
 const PollarAuthContext = createContext<PollarAuthValue>(DISABLED);
 
-const POLLAR_API_KEY = process.env.NEXT_PUBLIC_POLLAR_API_KEY;
+const POLLAR_PUBLISHABLE_KEY = process.env.NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY;
 
 function PollarBridge({ children }: PropsWithChildren) {
   const { isAuthenticated, wallets, login, logout, openLoginModal } =
@@ -66,7 +66,7 @@ function PollarBridge({ children }: PropsWithChildren) {
 }
 
 export function PollarAuthProvider({ children }: PropsWithChildren) {
-  if (!POLLAR_API_KEY) {
+  if (!POLLAR_PUBLISHABLE_KEY) {
     return (
       <PollarAuthContext.Provider value={DISABLED}>
         {children}
@@ -74,7 +74,7 @@ export function PollarAuthProvider({ children }: PropsWithChildren) {
     );
   }
   return (
-    <PollarProvider client={{ apiKey: POLLAR_API_KEY }}>
+    <PollarProvider client={{ apiKey: POLLAR_PUBLISHABLE_KEY }}>
       <PollarBridge>{children}</PollarBridge>
     </PollarProvider>
   );

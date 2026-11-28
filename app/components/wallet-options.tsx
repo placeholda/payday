@@ -141,7 +141,10 @@ export function WalletOptions({ onDone }: { onDone?: () => void }) {
         ) : (
           <p className="rounded-lg border border-dashed border-border-low p-3 text-xs text-muted">
             Social login is unavailable: set{" "}
-            <code className="font-mono">NEXT_PUBLIC_POLLAR_API_KEY</code>.
+            <code className="font-mono">
+              NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY
+            </code>
+            .
           </p>
         )}
       </section>
