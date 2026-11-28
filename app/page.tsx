@@ -12,7 +12,7 @@ import { usePollarCashout } from "./lib/hooks/use-pollar-cashout";
 import { formatCurrencyDisplay } from "./lib/cashout/pollar-cashout";
 import { ellipsify } from "./lib/explorer";
 import { lamportsToSolString } from "./lib/lamports";
-import { formatTokenAmount, formatUsdcAmount } from "./lib/salary/spl-token";
+import { formatUsdcAmount } from "./lib/salary/spl-token";
 import { useSolanaClient } from "./lib/solana-client-context";
 import { GridBackground } from "./components/grid-background";
 import { ThemeToggle } from "./components/theme-toggle";
@@ -22,6 +22,7 @@ import { WalletOptions } from "./components/wallet-options";
 import { SalaryFaucetBanner } from "./components/salary-faucet-banner";
 import { PaymentReceivedModal } from "./components/payment-received-modal";
 import { PollarCashoutModal } from "./components/pollar-cashout-modal";
+import { MultimodalPortfolioOverview } from "./components/multimodal-portfolio-overview";
 import { useCluster } from "./components/cluster-context";
 
 export default function Home() {
@@ -180,45 +181,6 @@ function ConnectedPanel() {
             <span className="ml-1 text-sm font-normal">SOL</span>
           </p>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-border-low pt-4 sm:grid-cols-3">
-          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Cash Out to Date
-            </p>
-            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
-              ${formatCurrencyDisplay(cashout.ledger.totalUsdc)}
-              <span className="ml-1 text-xs font-normal text-muted">USDC</span>
-            </p>
-            <p className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-              ₱{formatCurrencyDisplay(cashout.ledger.totalPhp)} PHP · Settled
-              via Pollar
-            </p>
-          </div>
-          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Protected Savings (mTBILL)
-            </p>
-            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
-              {paydaySplit.mtbillBalanceRaw != null
-                ? formatTokenAmount(paydaySplit.mtbillBalanceRaw)
-                : "\u2014"}
-              <span className="ml-1 text-xs font-normal text-muted">
-                mTBILL
-              </span>
-            </p>
-          </div>
-          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Micro-Investing (mSPY)
-            </p>
-            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
-              {paydaySplit.mspyBalanceRaw != null
-                ? formatTokenAmount(paydaySplit.mspyBalanceRaw)
-                : "\u2014"}
-              <span className="ml-1 text-xs font-normal text-muted">mSPY</span>
-            </p>
-          </div>
-        </div>
       </div>
 
       {paydaySplit.latestReceipt && (
@@ -291,6 +253,13 @@ function ConnectedPanel() {
           </span>
         </div>
       )}
+
+      <MultimodalPortfolioOverview
+        mtbillBalanceRaw={paydaySplit.mtbillBalanceRaw}
+        mspyBalanceRaw={paydaySplit.mspyBalanceRaw}
+        totalCashOutUsdc={cashout.ledger.totalUsdc}
+        totalCashOutPhp={cashout.ledger.totalPhp}
+      />
 
       <PaymentReceivedModal
         payment={salary.receivedPayment}
