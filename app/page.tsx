@@ -8,6 +8,8 @@ import { formatWalletOrigin } from "./lib/wallet/active-wallet";
 import { useBalance } from "./lib/hooks/use-balance";
 import { useUsdcPaymentListener } from "./lib/hooks/use-usdc-payment-listener";
 import { usePaydaySplit } from "./lib/hooks/use-payday-split";
+import { usePollarCashout } from "./lib/hooks/use-pollar-cashout";
+import { formatCurrencyDisplay } from "./lib/cashout/pollar-cashout";
 import { ellipsify } from "./lib/explorer";
 import { lamportsToSolString } from "./lib/lamports";
 import { formatTokenAmount, formatUsdcAmount } from "./lib/salary/spl-token";
@@ -19,6 +21,7 @@ import { WalletButton } from "./components/wallet-button";
 import { WalletOptions } from "./components/wallet-options";
 import { SalaryFaucetBanner } from "./components/salary-faucet-banner";
 import { PaymentReceivedModal } from "./components/payment-received-modal";
+import { PollarCashoutModal } from "./components/pollar-cashout-modal";
 import { useCluster } from "./components/cluster-context";
 
 export default function Home() {
@@ -77,6 +80,7 @@ function ConnectedPanel() {
   const balance = useBalance(address);
   const salary = useUsdcPaymentListener(address);
   const paydaySplit = usePaydaySplit(address);
+  const cashout = usePollarCashout(address);
   const [copied, setCopied] = useState(false);
 
   if (!active || !address) return null;
@@ -176,7 +180,20 @@ function ConnectedPanel() {
             <span className="ml-1 text-sm font-normal">SOL</span>
           </p>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-low pt-4">
+        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-border-low pt-4 sm:grid-cols-3">
+          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-muted">
+              Cash Out to Date
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
+              ${formatCurrencyDisplay(cashout.ledger.totalUsdc)}
+              <span className="ml-1 text-xs font-normal text-muted">USDC</span>
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+              ₱{formatCurrencyDisplay(cashout.ledger.totalPhp)} PHP · Settled
+              via Pollar
+            </p>
+          </div>
           <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
             <p className="text-[11px] font-medium text-muted">
               Protected Savings (mTBILL)
@@ -217,14 +234,61 @@ function ConnectedPanel() {
               {ellipsify(paydaySplit.latestReceipt.signature, 6)})
             </p>
           </div>
-          <a
-            href={getExplorerUrl(`/tx/${paydaySplit.latestReceipt.signature}`)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
-          >
-            View on Solana Explorer
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {cashout.ledger.receipts.some(
+              (r) => r.splitSignature === paydaySplit.latestReceipt?.signature
+            ) ? (
+              <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                Cashed Out via Pollar
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  cashout.openCashout({
+                    amountUsdc: paydaySplit.latestReceipt!.cashOutUsdc,
+                    splitSignature: paydaySplit.latestReceipt!.signature,
+                  })
+                }
+                className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500"
+              >
+                Cash Out Living Expenses ($
+                {paydaySplit.latestReceipt.cashOutUsdc})
+              </button>
+            )}
+            <a
+              href={getExplorerUrl(
+                `/tx/${paydaySplit.latestReceipt.signature}`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+            >
+              View on Solana Explorer
+            </a>
+          </div>
+        </div>
+      )}
+
+      {cashout.latestReceipt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-low bg-card px-5 py-4 text-sm">
+          <div>
+            <p className="font-semibold">
+              Latest Fiat Disbursement ({cashout.latestReceipt.destinationLabel}
+              )
+            </p>
+            <p className="text-xs text-muted">
+              ₱{formatCurrencyDisplay(cashout.latestReceipt.amountPhp)} PHP to{" "}
+              {cashout.latestReceipt.recipientName} (
+              {cashout.latestReceipt.recipientAccount}) · Ref{" "}
+              <span className="font-mono">
+                {cashout.latestReceipt.referenceNumber}
+              </span>
+            </p>
+          </div>
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+            Settled via Pollar
+          </span>
         </div>
       )}
 
@@ -236,10 +300,32 @@ function ConnectedPanel() {
         onConfirmSplit={(amountRaw) => {
           void paydaySplit.executeSplit(amountRaw);
         }}
+        onCashOutLivingExpenses={(splitReceipt) => {
+          paydaySplit.dismissModalReceipt();
+          salary.dismissPayment();
+          cashout.openCashout({
+            amountUsdc: splitReceipt.cashOutUsdc,
+            splitSignature: splitReceipt.signature,
+          });
+        }}
         onDismiss={() => {
           paydaySplit.dismissModalReceipt();
           salary.dismissPayment();
         }}
+      />
+
+      <PollarCashoutModal
+        open={cashout.modalDraft !== null}
+        walletAddress={address}
+        initialAmountUsdc={cashout.modalDraft?.amountUsdc ?? "280.00"}
+        splitSignature={cashout.modalDraft?.splitSignature ?? null}
+        availableUsdc={
+          salary.usdcBalanceRaw != null
+            ? formatUsdcAmount(salary.usdcBalanceRaw)
+            : null
+        }
+        onSettled={cashout.recordSettledReceipt}
+        onClose={cashout.closeCashout}
       />
     </section>
   );

@@ -16,6 +16,7 @@ type PaymentReceivedModalProps = {
   executionError: string | null;
   receipt: SplitExecutionReceipt | null;
   onConfirmSplit: (amountRaw: bigint) => void;
+  onCashOutLivingExpenses: (receipt: SplitExecutionReceipt) => void;
   onDismiss: () => void;
 };
 
@@ -25,6 +26,7 @@ export function PaymentReceivedModal({
   executionError,
   receipt,
   onConfirmSplit,
+  onCashOutLivingExpenses,
   onDismiss,
 }: PaymentReceivedModalProps) {
   const { getExplorerUrl } = useCluster();
@@ -148,13 +150,20 @@ export function PaymentReceivedModal({
               </a>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={onDismiss}
-                className="min-h-10 cursor-pointer rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground transition hover:opacity-90"
+                className="min-h-10 cursor-pointer rounded-xl border border-border-low px-4 py-2 text-sm font-medium text-foreground transition hover:bg-cream"
               >
-                Done
+                Later
+              </button>
+              <button
+                type="button"
+                onClick={() => onCashOutLivingExpenses(receipt)}
+                className="min-h-10 cursor-pointer rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500"
+              >
+                Cash Out Living Expenses (${receipt.cashOutUsdc})
               </button>
             </div>
           </div>
