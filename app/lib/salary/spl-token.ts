@@ -115,7 +115,7 @@ export function decodeSplTokenAccountAmount(data: Uint8Array): bigint | null {
 
 const USDC_SCALE = 10n ** BigInt(USDC_DECIMALS);
 
-export function formatUsdcAmount(amountRaw: bigint): string {
+export function formatTokenAmount(amountRaw: bigint): string {
   const whole = amountRaw / USDC_SCALE;
   const remainder = amountRaw % USDC_SCALE;
   if (remainder === 0n) {
@@ -124,3 +124,5 @@ export function formatUsdcAmount(amountRaw: bigint): string {
   const cents = (remainder / 10_000n).toString().padStart(2, "0");
   return `${whole.toString()}.${cents}`;
 }
+
+export const formatUsdcAmount = formatTokenAmount;

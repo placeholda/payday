@@ -10,6 +10,25 @@ pub const TOTAL_BASIS_POINTS: u32 = 10_000;
 pub const SPLIT_CONFIG_SEED: &[u8] = b"split_config";
 pub const MINT_AUTHORITY_SEED: &[u8] = b"mint_authority";
 
+fn validate_bps(cash_out_bps: u16, savings_bps: u16, invest_bps: u16) -> Result<()> {
+    let total_bps = (cash_out_bps as u32)
+        .checked_add(savings_bps as u32)
+        .and_then(|v| v.checked_add(invest_bps as u32))
+        .ok_or(PaydayError::MathOverflow)?;
+    require!(total_bps == TOTAL_BASIS_POINTS, PaydayError::InvalidBasisPoints);
+    Ok(())
+}
+
+fn bps_amount(amount: u64, bps: u16) -> Result<u64> {
+    u64::try_from(
+        (amount as u128)
+            .checked_mul(bps as u128)
+            .ok_or(PaydayError::MathOverflow)?
+            / (TOTAL_BASIS_POINTS as u128),
+    )
+    .map_err(|_| error!(PaydayError::MathOverflow))
+}
+
 #[program]
 pub mod payday_protocol {
     use super::*;
@@ -23,11 +42,7 @@ pub mod payday_protocol {
         savings_destination: Pubkey,
         invest_destination: Pubkey,
     ) -> Result<()> {
-        let total_bps = (cash_out_bps as u32)
-            .checked_add(savings_bps as u32)
-            .and_then(|v| v.checked_add(invest_bps as u32))
-            .ok_or(PaydayError::MathOverflow)?;
-        require!(total_bps == TOTAL_BASIS_POINTS, PaydayError::InvalidBasisPoints);
+        validate_bps(cash_out_bps, savings_bps, invest_bps)?;
 
         let split_config = &mut ctx.accounts.split_config;
         split_config.owner = ctx.accounts.owner.key();
@@ -46,27 +61,14 @@ pub mod payday_protocol {
         require!(amount > 0, PaydayError::InvalidAmount);
 
         let split_config = &ctx.accounts.split_config;
-        let total_bps = (split_config.cash_out_bps as u32)
-            .checked_add(split_config.savings_bps as u32)
-            .and_then(|v| v.checked_add(split_config.invest_bps as u32))
-            .ok_or(PaydayError::MathOverflow)?;
-        require!(total_bps == TOTAL_BASIS_POINTS, PaydayError::InvalidBasisPoints);
+        validate_bps(
+            split_config.cash_out_bps,
+            split_config.savings_bps,
+            split_config.invest_bps,
+        )?;
 
-        let cash_out_amount = u64::try_from(
-            (amount as u128)
-                .checked_mul(split_config.cash_out_bps as u128)
-                .ok_or(PaydayError::MathOverflow)?
-                / (TOTAL_BASIS_POINTS as u128),
-        )
-        .map_err(|_| PaydayError::MathOverflow)?;
-
-        let savings_amount = u64::try_from(
-            (amount as u128)
-                .checked_mul(split_config.savings_bps as u128)
-                .ok_or(PaydayError::MathOverflow)?
-                / (TOTAL_BASIS_POINTS as u128),
-        )
-        .map_err(|_| PaydayError::MathOverflow)?;
+        let cash_out_amount = bps_amount(amount, split_config.cash_out_bps)?;
+        let savings_amount = bps_amount(amount, split_config.savings_bps)?;
 
         let invest_amount = amount
             .checked_sub(cash_out_amount)
@@ -189,15 +191,21 @@ pub struct ExecuteSplit<'info> {
     #[account(
         mut,
         constraint = cash_out_token_account.key() == split_config.cash_out_destination @ PaydayError::InvalidDestination,
+        constraint = cash_out_token_account.mint == user_usdc_account.mint @ PaydayError::InvalidDestination,
     )]
     pub cash_out_token_account: Box<Account<'info, TokenAccount>>,
-    #[account(mut)]
+    #[account(
+        mut,
+        constraint = settlement_usdc_account.mint == user_usdc_account.mint @ PaydayError::InvalidDestination,
+        constraint = settlement_usdc_account.key() != user_usdc_account.key() @ PaydayError::InvalidDestination,
+    )]
     pub settlement_usdc_account: Box<Account<'info, TokenAccount>>,
     #[account(mut)]
     pub mtbill_mint: Box<Account<'info, Mint>>,
     #[account(
         mut,
         constraint = savings_token_account.key() == split_config.savings_destination @ PaydayError::InvalidDestination,
+        constraint = savings_token_account.mint == mtbill_mint.key() @ PaydayError::InvalidDestination,
     )]
     pub savings_token_account: Box<Account<'info, TokenAccount>>,
     #[account(mut)]
@@ -205,6 +213,7 @@ pub struct ExecuteSplit<'info> {
     #[account(
         mut,
         constraint = invest_token_account.key() == split_config.invest_destination @ PaydayError::InvalidDestination,
+        constraint = invest_token_account.mint == mspy_mint.key() @ PaydayError::InvalidDestination,
     )]
     pub invest_token_account: Box<Account<'info, TokenAccount>>,
     /// CHECK: PDA authority that signs SPL mint_to CPIs for devnet mTBILL and mSPY.

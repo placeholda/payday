@@ -176,8 +176,7 @@ export function PaymentReceivedModal({
                   {payment.senderLabel}
                 </span>
                 {" \u2014 "}ready to split atomically into Instant Cash Out,
-                Protected Dollar Savings (`mTBILL`), and Micro-Investing
-                (`mSPY`).
+                Protected Dollar Savings (mTBILL), and Micro-Investing (mSPY).
               </p>
             </div>
 

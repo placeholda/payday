@@ -14,14 +14,31 @@ mod tests {
     use litesvm::LiteSVM;
     use solana_sdk::{
         account::Account,
-        instruction::{AccountMeta, Instruction},
+        instruction::{AccountMeta, Instruction, InstructionError},
         program_option::COption,
         program_pack::Pack,
         pubkey::Pubkey,
         signature::Keypair,
         signer::Signer,
-        transaction::Transaction,
+        transaction::{Transaction, TransactionError},
     };
+
+    const ERROR_INVALID_BASIS_POINTS: u32 = 6000;
+    const ERROR_INVALID_AMOUNT: u32 = 6001;
+    const ERROR_INVALID_DESTINATION: u32 = 6003;
+    const ERROR_ANCHOR_CONSTRAINT_SEEDS: u32 = 2006;
+
+    fn assert_custom_error(
+        result: Result<litesvm::types::TransactionMetadata, litesvm::types::FailedTransactionMetadata>,
+        expected_code: u32,
+    ) {
+        let err = result.expect_err("transaction should fail").err;
+        assert_eq!(
+            err,
+            TransactionError::InstructionError(0, InstructionError::Custom(expected_code)),
+            "expected Anchor custom error code {expected_code}, got {err:?}"
+        );
+    }
 
     const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
     const USDC_DECIMALS: u8 = 6;
@@ -312,7 +329,7 @@ mod tests {
         let blockhash = svm.latest_blockhash();
         let tx = Transaction::new_signed_with_payer(&[ix], Some(&owner.pubkey()), &[&owner], blockhash);
         let result = svm.send_transaction(tx);
-        assert!(result.is_err(), "Invalid basis-point sum should be rejected");
+        assert_custom_error(result, ERROR_INVALID_BASIS_POINTS);
     }
 
     #[test]
@@ -373,6 +390,7 @@ mod tests {
         assert_eq!(event.cash_out_destination, f.cash_out_token_account);
         assert_eq!(event.savings_destination, f.savings_token_account);
         assert_eq!(event.invest_destination, f.invest_token_account);
+        assert!(event.timestamp >= 0, "SplitExecuted timestamp must be populated");
     }
 
     #[test]
@@ -402,10 +420,7 @@ mod tests {
             &[&attacker],
             blockhash,
         );
-        assert!(
-            f.svm.send_transaction(tx).is_err(),
-            "Unauthorized caller must be rejected"
-        );
+        assert_custom_error(f.svm.send_transaction(tx), ERROR_ANCHOR_CONSTRAINT_SEEDS);
     }
 
     #[test]
@@ -435,10 +450,7 @@ mod tests {
             &[&f.owner],
             blockhash,
         );
-        assert!(
-            f.svm.send_transaction(tx).is_err(),
-            "Mismatched destination account must be rejected"
-        );
+        assert_custom_error(f.svm.send_transaction(tx), ERROR_INVALID_DESTINATION);
     }
 
     #[test]
@@ -466,9 +478,6 @@ mod tests {
             &[&f.owner],
             blockhash,
         );
-        assert!(
-            f.svm.send_transaction(tx).is_err(),
-            "Zero amount must be rejected"
-        );
+        assert_custom_error(f.svm.send_transaction(tx), ERROR_INVALID_AMOUNT);
     }
 }

@@ -10,7 +10,7 @@ import { useUsdcPaymentListener } from "./lib/hooks/use-usdc-payment-listener";
 import { usePaydaySplit } from "./lib/hooks/use-payday-split";
 import { ellipsify } from "./lib/explorer";
 import { lamportsToSolString } from "./lib/lamports";
-import { formatUsdcAmount } from "./lib/salary/spl-token";
+import { formatTokenAmount, formatUsdcAmount } from "./lib/salary/spl-token";
 import { useSolanaClient } from "./lib/solana-client-context";
 import { GridBackground } from "./components/grid-background";
 import { ThemeToggle } from "./components/theme-toggle";
@@ -183,7 +183,7 @@ function ConnectedPanel() {
             </p>
             <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
               {paydaySplit.mtbillBalanceRaw != null
-                ? formatUsdcAmount(paydaySplit.mtbillBalanceRaw)
+                ? formatTokenAmount(paydaySplit.mtbillBalanceRaw)
                 : "\u2014"}
               <span className="ml-1 text-xs font-normal text-muted">
                 mTBILL
@@ -196,7 +196,7 @@ function ConnectedPanel() {
             </p>
             <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
               {paydaySplit.mspyBalanceRaw != null
-                ? formatUsdcAmount(paydaySplit.mspyBalanceRaw)
+                ? formatTokenAmount(paydaySplit.mspyBalanceRaw)
                 : "\u2014"}
               <span className="ml-1 text-xs font-normal text-muted">mSPY</span>
             </p>
