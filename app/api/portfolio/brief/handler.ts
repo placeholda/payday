@@ -12,7 +12,7 @@ import {
   type VoiceLocale,
 } from "../../../lib/voice/split-proposal";
 
-export const DEFAULT_BRIEF_TIMEOUT_MS = 1_500;
+export const DEFAULT_BRIEF_TIMEOUT_MS = 8_000;
 
 export type BriefDataSource = "live" | "cache";
 export type BriefFallbackReason = "unconfigured" | "timeout" | "error";
@@ -48,11 +48,12 @@ export type PortfolioBriefDeps = {
   getCachedCitations: (
     promptId: PresetPromptId
   ) => Promise<FirecrawlCitation[]> | FirecrawlCitation[];
+  writeCachedCitations?: (
+    promptId: PresetPromptId,
+    citations: FirecrawlCitation[]
+  ) => Promise<void> | void;
   synthesizeLiveAudio: SynthesizeBriefAudioFn | null;
-  getCachedAudioUrl: (
-    locale: VoiceLocale,
-    promptId: PresetPromptId
-  ) => string | null;
+  getCachedAudioUrl: (locale: VoiceLocale) => string | null;
   timeoutMs?: number;
 };
 
@@ -126,70 +127,78 @@ export async function handlePortfolioBriefRequest(
   const locale = normalizeVoiceLocale(record.locale);
   const promptId = normalizePromptId(record.promptId);
   const balances = parseBalances(record.balances);
-  const brief = buildPortfolioBrief({ locale, promptId, balances });
   const timeoutMs = deps.timeoutMs ?? DEFAULT_BRIEF_TIMEOUT_MS;
 
-  const [citationsResult, audioResult] = await Promise.all([
-    (async (): Promise<{
-      citations: FirecrawlCitation[];
-      source: "live" | "cache";
-      fallbackReason?: BriefFallbackReason;
-    }> => {
-      if (!deps.fetchLiveCitations) {
-        return {
-          citations: await deps.getCachedCitations(promptId),
-          source: "cache",
-          fallbackReason: "unconfigured",
-        };
+  // Step 1: Fetch real Firecrawl citations first so the ElevenLabs voice brief
+  // is synchronized with actual scraped market headlines (ADR 0013).
+  let citations: FirecrawlCitation[];
+  let citationSource: BriefDataSource;
+  let citationFallbackReason: BriefFallbackReason | undefined;
+
+  if (!deps.fetchLiveCitations) {
+    citations = await deps.getCachedCitations(promptId);
+    citationSource = "cache";
+    citationFallbackReason = "unconfigured";
+  } else {
+    const attempt = await resolveWithTimeout(
+      (signal) => deps.fetchLiveCitations!({ promptId, signal }),
+      timeoutMs
+    );
+    if (attempt.ok) {
+      const normalized = normalizeFirecrawlCitations(attempt.value);
+      if (normalized.length > 0) {
+        citations = normalized;
+        citationSource = "live";
+        await deps.writeCachedCitations?.(promptId, normalized);
+      } else {
+        citations = await deps.getCachedCitations(promptId);
+        citationSource = "cache";
+        citationFallbackReason = "error";
       }
-      const attempt = await resolveWithTimeout(
-        (signal) => deps.fetchLiveCitations!({ promptId, signal }),
-        timeoutMs
-      );
-      if (attempt.ok) {
-        const normalized = normalizeFirecrawlCitations(attempt.value);
-        if (normalized.length > 0) {
-          return { citations: normalized, source: "live" };
-        }
-      }
-      return {
-        citations: await deps.getCachedCitations(promptId),
-        source: "cache",
-        fallbackReason: attempt.ok ? "error" : attempt.reason,
-      };
-    })(),
-    (async (): Promise<{
-      audioUrl: string | null;
-      source: "live" | "cache";
-      fallbackReason?: BriefFallbackReason;
-    }> => {
-      if (!deps.synthesizeLiveAudio) {
-        return {
-          audioUrl: deps.getCachedAudioUrl(locale, promptId),
-          source: "cache",
-          fallbackReason: "unconfigured",
-        };
-      }
-      const attempt = await resolveWithTimeout(
-        (signal) =>
-          deps.synthesizeLiveAudio!({
-            locale,
-            promptId,
-            transcript: brief.transcript,
-            signal,
-          }),
-        timeoutMs
-      );
-      if (attempt.ok && attempt.value.audioUrl) {
-        return { audioUrl: attempt.value.audioUrl, source: "live" };
-      }
-      return {
-        audioUrl: deps.getCachedAudioUrl(locale, promptId),
-        source: "cache",
-        fallbackReason: attempt.ok ? "error" : attempt.reason,
-      };
-    })(),
-  ]);
+    } else {
+      citations = await deps.getCachedCitations(promptId);
+      citationSource = "cache";
+      citationFallbackReason = attempt.reason;
+    }
+  }
+
+  // Step 2: Build synchronized bilingual brief incorporating the live citations.
+  const brief = buildPortfolioBrief({
+    locale,
+    promptId,
+    balances,
+    citations,
+  });
+
+  // Step 3: Synthesize synchronized transcript with ElevenLabs (or cache-aside fallback).
+  let audioUrl: string | null;
+  let audioSource: BriefDataSource;
+  let audioFallbackReason: BriefFallbackReason | undefined;
+
+  if (!deps.synthesizeLiveAudio) {
+    audioUrl = deps.getCachedAudioUrl(locale);
+    audioSource = "cache";
+    audioFallbackReason = "unconfigured";
+  } else {
+    const attempt = await resolveWithTimeout(
+      (signal) =>
+        deps.synthesizeLiveAudio!({
+          locale,
+          promptId,
+          transcript: brief.transcript,
+          signal,
+        }),
+      timeoutMs
+    );
+    if (attempt.ok && attempt.value.audioUrl) {
+      audioUrl = attempt.value.audioUrl;
+      audioSource = "live";
+    } else {
+      audioUrl = deps.getCachedAudioUrl(locale);
+      audioSource = "cache";
+      audioFallbackReason = attempt.ok ? "error" : attempt.reason;
+    }
+  }
 
   const responseBody: PortfolioBriefResponse = {
     locale: brief.locale,
@@ -197,16 +206,12 @@ export async function handlePortfolioBriefRequest(
     headline: brief.headline,
     transcript: brief.transcript,
     disclaimer: brief.disclaimer,
-    citations: citationsResult.citations,
-    citationSource: citationsResult.source,
-    ...(citationsResult.fallbackReason
-      ? { citationFallbackReason: citationsResult.fallbackReason }
-      : {}),
-    audioUrl: audioResult.audioUrl,
-    audioSource: audioResult.source,
-    ...(audioResult.fallbackReason
-      ? { audioFallbackReason: audioResult.fallbackReason }
-      : {}),
+    citations,
+    citationSource,
+    ...(citationFallbackReason ? { citationFallbackReason } : {}),
+    audioUrl,
+    audioSource,
+    ...(audioFallbackReason ? { audioFallbackReason } : {}),
   };
 
   return jsonResponse(responseBody);

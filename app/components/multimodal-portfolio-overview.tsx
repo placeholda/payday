@@ -21,14 +21,13 @@ const WAVEFORM_BARS = [35, 65, 90, 50, 80, 100, 60, 85, 45, 75, 95, 55, 70, 40];
 
 function formatAudioSourceLabel(source: VoiceAudioSource): string {
   if (source === "live") return "Live ElevenLabs";
-  if (source === "cache") return "Cache-Aside Audio";
-  if (source === "speech") return "Instant Fallback Voice";
-  return "Ready";
+  if (source === "cache") return "Cache-Aside ElevenLabs";
+  return "Waiting for ElevenLabs";
 }
 
 function formatPublishedTimestamp(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "Today";
+  if (Number.isNaN(date.getTime())) return "Live";
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -106,6 +105,7 @@ export function MultimodalPortfolioOverview({
     citationSource,
     audioSource,
     isLoading,
+    fetchError,
     playbackStatus,
     progress,
     playbackNotice,
@@ -113,6 +113,7 @@ export function MultimodalPortfolioOverview({
     selectPrompt,
     togglePlayPause,
     replay,
+    retry,
   } = usePortfolioBrief(balances);
 
   const isPlaying = playbackStatus === "playing";
@@ -234,7 +235,10 @@ export function MultimodalPortfolioOverview({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-semibold">{brief.headline}</h3>
             <span className="text-[11px] text-muted">
-              · {isLoading ? "Syncing..." : formatAudioSourceLabel(audioSource)}
+              ·{" "}
+              {isLoading
+                ? "Fetching live brief..."
+                : formatAudioSourceLabel(audioSource)}
             </span>
           </div>
 
@@ -276,7 +280,11 @@ export function MultimodalPortfolioOverview({
             onClick={togglePlayPause}
             className="min-h-10 cursor-pointer rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-90"
           >
-            {isPlaying ? "Pause Daily Brief" : "Listen to Daily Brief"}
+            {isPlaying
+              ? "Pause Daily Brief"
+              : isLoading
+                ? "Loading Daily Brief..."
+                : "Listen to Daily Brief"}
           </button>
 
           <button
@@ -348,17 +356,46 @@ export function MultimodalPortfolioOverview({
             </a>
           </div>
           <span className="text-[11px] text-muted">
-            {citationSource === "live"
-              ? "Live Firecrawl scrape"
-              : "Supabase cache-aside (<500ms)"}
+            {isLoading
+              ? "Scraping live web sources..."
+              : citationSource === "live"
+                ? "Live Firecrawl scrape"
+                : citationSource === "cache"
+                  ? "Cached Firecrawl scrape"
+                  : "Unavailable"}
           </span>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-          {citations.map((citation) => (
-            <CitationCard key={citation.id} citation={citation} />
-          ))}
-        </div>
+        {isLoading && citations.length === 0 ? (
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="h-36 animate-pulse rounded-xl border border-border-low bg-cream/40 p-4"
+              />
+            ))}
+          </div>
+        ) : citations.length > 0 ? (
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+            {citations.map((citation) => (
+              <CitationCard key={citation.id} citation={citation} />
+            ))}
+          </div>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-low bg-cream/40 p-4 text-xs text-muted">
+            <p>
+              {fetchError ??
+                "No live Firecrawl citations available for this topic yet."}
+            </p>
+            <button
+              type="button"
+              onClick={retry}
+              className="cursor-pointer rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-cream"
+            >
+              Retry Live Fetch
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

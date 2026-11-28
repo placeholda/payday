@@ -1,13 +1,16 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
-  getCachedFirecrawlCitations,
   normalizeFirecrawlCitations,
   type CitationAssetTag,
   type FirecrawlCitation,
   type PresetPromptId,
   type RawFirecrawlCitation,
 } from "../../../lib/portfolio/market-brief";
+import {
+  isElevenLabsConfigured,
+  synthesizeElevenLabsSpeech,
+} from "../../../lib/voice/elevenlabs-client";
 import type { VoiceLocale } from "../../../lib/voice/split-proposal";
 import {
   DEFAULT_BRIEF_TIMEOUT_MS,
@@ -18,8 +21,6 @@ import {
 
 export const runtime = "nodejs";
 
-const DEFAULT_ELEVENLABS_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
-const ELEVENLABS_MODEL_ID = "eleven_multilingual_v2";
 const FIRECRAWL_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUPABASE_CACHE_READ_TIMEOUT_MS = 350;
 
@@ -34,9 +35,8 @@ const FIRECRAWL_QUERIES: Record<PresetPromptId, string> = {
 
 const memoryCitationCache = new Map<
   PresetPromptId,
-  { expiresAt: number; citations: RawFirecrawlCitation[] }
+  { expiresAt: number; citations: FirecrawlCitation[] }
 >();
-const memoryAudioCache = new Map<string, string>();
 
 function getCachedBriefAudioUrl(locale: VoiceLocale): string | null {
   const customBase = process.env.SUPABASE_VOICE_CACHE_BASE_URL?.trim();
@@ -62,9 +62,14 @@ function getCachedBriefAudioUrl(locale: VoiceLocale): string | null {
   return null;
 }
 
-async function getSupabaseCachedCitations(
+async function getCachedCitations(
   promptId: PresetPromptId
 ): Promise<FirecrawlCitation[]> {
+  const inMemory = memoryCitationCache.get(promptId);
+  if (inMemory && inMemory.citations.length > 0) {
+    return inMemory.citations;
+  }
+
   const supabaseUrl = process.env.SUPABASE_URL?.trim();
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
 
@@ -107,11 +112,22 @@ async function getSupabaseCachedCitations(
         }
       }
     } catch {
-      // Fall through to bundled verified cache-aside citations.
+      // No cached citations available in Supabase.
     }
   }
 
-  return getCachedFirecrawlCitations(promptId);
+  return [];
+}
+
+function writeCachedCitations(
+  promptId: PresetPromptId,
+  citations: FirecrawlCitation[]
+): void {
+  if (citations.length === 0) return;
+  memoryCitationCache.set(promptId, {
+    expiresAt: Date.now() + FIRECRAWL_CACHE_TTL_MS,
+    citations,
+  });
 }
 
 function createFirecrawlFetcher(): FetchLiveCitationsFn | null {
@@ -174,58 +190,19 @@ function createFirecrawlFetcher(): FetchLiveCitationsFn | null {
       })
     );
 
-    if (rawCitations.length > 0) {
-      memoryCitationCache.set(promptId, {
-        expiresAt: Date.now() + FIRECRAWL_CACHE_TTL_MS,
-        citations: rawCitations,
-      });
-    }
-
     return rawCitations;
   };
 }
 
 function createElevenLabsSynthesizer(): SynthesizeBriefAudioFn | null {
-  const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!isElevenLabsConfigured()) return null;
 
-  const voiceId =
-    process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID;
-
-  return async ({ locale, promptId, transcript, signal }) => {
-    const cacheKey = `${locale}:${promptId}:${voiceId}:${transcript}`;
-    const cached = memoryAudioCache.get(cacheKey);
-    if (cached) {
-      return { audioUrl: cached };
-    }
-
-    const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
-      {
-        method: "POST",
-        headers: {
-          "xi-api-key": apiKey,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text: transcript,
-          model_id: ELEVENLABS_MODEL_ID,
-        }),
-        signal,
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`ElevenLabs responded with HTTP ${response.status}`);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const base64 = Buffer.from(arrayBuffer).toString("base64");
-    const audioUrl = `data:audio/mpeg;base64,${base64}`;
-    memoryAudioCache.set(cacheKey, audioUrl);
-    return { audioUrl };
-  };
+  return async ({ locale, promptId, transcript, signal }) =>
+    synthesizeElevenLabsSpeech({
+      text: transcript,
+      cacheScope: `portfolio-brief:${locale}:${promptId}`,
+      signal,
+    });
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -233,10 +210,8 @@ export async function POST(request: Request): Promise<Response> {
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
 
   let forwardRequest = request;
-  let edgeAttempted = false;
 
   if (supabaseUrl && supabaseAnonKey) {
-    edgeAttempted = true;
     const rawBody = await request.text();
     try {
       const edgeRes = await fetch(
@@ -258,7 +233,7 @@ export async function POST(request: Request): Promise<Response> {
         });
       }
     } catch {
-      // Edge function timed out or unavailable; serve cached fallback immediately.
+      // Edge function unavailable; fall through to server-side Firecrawl + ElevenLabs handler.
     }
 
     forwardRequest = new Request(request.url, {
@@ -269,11 +244,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   return handlePortfolioBriefRequest(forwardRequest, {
-    fetchLiveCitations: edgeAttempted ? null : createFirecrawlFetcher(),
-    getCachedCitations: edgeAttempted
-      ? getCachedFirecrawlCitations
-      : getSupabaseCachedCitations,
-    synthesizeLiveAudio: edgeAttempted ? null : createElevenLabsSynthesizer(),
+    fetchLiveCitations: createFirecrawlFetcher(),
+    getCachedCitations,
+    writeCachedCitations,
+    synthesizeLiveAudio: createElevenLabsSynthesizer(),
     getCachedAudioUrl: (locale) => getCachedBriefAudioUrl(locale),
     timeoutMs: DEFAULT_BRIEF_TIMEOUT_MS,
   });

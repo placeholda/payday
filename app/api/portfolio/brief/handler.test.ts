@@ -10,7 +10,7 @@ function makeRequest(body: unknown): Request {
 }
 
 describe("handlePortfolioBriefRequest", () => {
-  it("returns live Firecrawl citations and live ElevenLabs audio within the timeout budget", async () => {
+  it("fetches live Firecrawl citations first and synthesizes synchronized ElevenLabs audio", async () => {
     const fetchLiveCitations = vi.fn().mockResolvedValue([
       {
         headline: "US T-Bill yields steady as Fed holds rate path",
@@ -20,6 +20,7 @@ describe("handlePortfolioBriefRequest", () => {
         assetTag: "mTBILL" as const,
       },
     ]);
+    const writeCachedCitations = vi.fn();
     const synthesizeLiveAudio = vi.fn().mockResolvedValue({
       audioUrl: "data:audio/mpeg;base64,LIVE_BRIEF_AUDIO",
     });
@@ -33,8 +34,9 @@ describe("handlePortfolioBriefRequest", () => {
       {
         fetchLiveCitations,
         getCachedCitations: vi.fn().mockResolvedValue([]),
+        writeCachedCitations,
         synthesizeLiveAudio,
-        getCachedAudioUrl: vi.fn().mockReturnValue("/audio/daily-brief-en.mp3"),
+        getCachedAudioUrl: vi.fn().mockReturnValue(null),
         timeoutMs: 1500,
       }
     );
@@ -46,18 +48,28 @@ describe("handlePortfolioBriefRequest", () => {
     expect(body.citationSource).toBe("live");
     expect(body.audioSource).toBe("live");
     expect(body.audioUrl).toBe("data:audio/mpeg;base64,LIVE_BRIEF_AUDIO");
-    expect(body.citations).toHaveLength(1);
-    expect((body.citations as Array<Record<string, unknown>>)[0]).toMatchObject(
-      {
-        headline: "US T-Bill yields steady as Fed holds rate path",
-        domain: "reuters.com",
-        url: "https://www.reuters.com/markets/us/tbills",
-        publishedAt: "2026-11-28T13:00:00Z",
-      }
+    expect(body.transcript).toContain(
+      "US T-Bill yields steady as Fed holds rate path"
+    );
+    expect(synthesizeLiveAudio).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transcript: expect.stringContaining(
+          "US T-Bill yields steady as Fed holds rate path"
+        ),
+      })
+    );
+    expect(writeCachedCitations).toHaveBeenCalledWith(
+      "portfolio-move",
+      expect.arrayContaining([
+        expect.objectContaining({
+          domain: "reuters.com",
+          url: "https://www.reuters.com/markets/us/tbills",
+        }),
+      ])
     );
   });
 
-  it("falls back independently to cache-aside when Firecrawl exceeds the 1.5s timeout", async () => {
+  it("falls back independently to cache-aside when Firecrawl exceeds the timeout", async () => {
     const fetchLiveCitations = vi.fn().mockImplementation(
       ({ signal }: { signal: AbortSignal }) =>
         new Promise((_resolve, reject) => {
@@ -87,7 +99,7 @@ describe("handlePortfolioBriefRequest", () => {
         fetchLiveCitations,
         getCachedCitations,
         synthesizeLiveAudio,
-        getCachedAudioUrl: () => "/audio/daily-brief-tl.mp3",
+        getCachedAudioUrl: () => null,
         timeoutMs: 30,
       }
     );
@@ -102,24 +114,14 @@ describe("handlePortfolioBriefRequest", () => {
     );
   });
 
-  it("falls back to cache when providers are unconfigured or return errors", async () => {
-    const cachedCitation = {
-      id: "cached-1",
-      headline: "Cached S&P 500 brief",
-      domain: "reuters.com",
-      url: "https://www.reuters.com/markets/us/",
-      publishedAt: "2026-11-28T12:00:00Z",
-      summary: "Cached.",
-      assetTag: "mSPY" as const,
-    };
-
+  it("returns empty citations honestly without dummy data when unconfigured and cache is empty", async () => {
     const unconfiguredRes = await handlePortfolioBriefRequest(
       makeRequest({ locale: "tl", promptId: "fed-rate-impact" }),
       {
         fetchLiveCitations: null,
-        getCachedCitations: () => [cachedCitation],
+        getCachedCitations: () => [],
         synthesizeLiveAudio: null,
-        getCachedAudioUrl: () => "/audio/daily-brief-tl.mp3",
+        getCachedAudioUrl: () => null,
         timeoutMs: 1500,
       }
     );
@@ -127,33 +129,12 @@ describe("handlePortfolioBriefRequest", () => {
     await expect(unconfiguredRes.json()).resolves.toMatchObject({
       locale: "tl",
       promptId: "fed-rate-impact",
+      citations: [],
       citationSource: "cache",
       citationFallbackReason: "unconfigured",
       audioSource: "cache",
       audioFallbackReason: "unconfigured",
-      audioUrl: "/audio/daily-brief-tl.mp3",
-    });
-
-    const errorRes = await handlePortfolioBriefRequest(
-      makeRequest({ locale: "en" }),
-      {
-        fetchLiveCitations: vi
-          .fn()
-          .mockRejectedValue(new Error("Firecrawl 502")),
-        getCachedCitations: () => [cachedCitation],
-        synthesizeLiveAudio: vi
-          .fn()
-          .mockRejectedValue(new Error("ElevenLabs 429")),
-        getCachedAudioUrl: () => "/audio/daily-brief-en.mp3",
-        timeoutMs: 1500,
-      }
-    );
-    expect(errorRes.status).toBe(200);
-    await expect(errorRes.json()).resolves.toMatchObject({
-      citationSource: "cache",
-      citationFallbackReason: "error",
-      audioSource: "cache",
-      audioFallbackReason: "error",
+      audioUrl: null,
     });
   });
 

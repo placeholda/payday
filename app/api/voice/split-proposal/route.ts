@@ -1,3 +1,7 @@
+import {
+  isElevenLabsConfigured,
+  synthesizeElevenLabsSpeech,
+} from "../../../lib/voice/elevenlabs-client";
 import type { VoiceLocale } from "../../../lib/voice/split-proposal";
 import {
   DEFAULT_VOICE_TIMEOUT_MS,
@@ -6,13 +10,6 @@ import {
 } from "./handler";
 
 export const runtime = "nodejs";
-
-const DEFAULT_ELEVENLABS_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
-const ELEVENLABS_MODEL_ID = "eleven_multilingual_v2";
-
-// In-memory cache-aside store so repeat requests for the same transcript/locale
-// resolve in <5ms without re-hitting ElevenLabs.
-const memoryAudioCache = new Map<string, string>();
 
 function getCachedVoiceAudioUrl(locale: VoiceLocale): string {
   const customBase = process.env.SUPABASE_VOICE_CACHE_BASE_URL?.trim();
@@ -29,46 +26,14 @@ function getCachedVoiceAudioUrl(locale: VoiceLocale): string {
 }
 
 function createLiveSynthesizer(): SynthesizeLiveFn | null {
-  const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!isElevenLabsConfigured()) return null;
 
-  const voiceId =
-    process.env.ELEVENLABS_VOICE_ID?.trim() || DEFAULT_ELEVENLABS_VOICE_ID;
-
-  return async ({ locale, transcript, signal }) => {
-    const cacheKey = `${locale}:${voiceId}:${transcript}`;
-    const cached = memoryAudioCache.get(cacheKey);
-    if (cached) {
-      return { audioUrl: cached };
-    }
-
-    const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
-      {
-        method: "POST",
-        headers: {
-          "xi-api-key": apiKey,
-          "Content-Type": "application/json",
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text: transcript,
-          model_id: ELEVENLABS_MODEL_ID,
-        }),
-        signal,
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error(`ElevenLabs responded with HTTP ${response.status}`);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const base64 = Buffer.from(arrayBuffer).toString("base64");
-    const audioUrl = `data:audio/mpeg;base64,${base64}`;
-    memoryAudioCache.set(cacheKey, audioUrl);
-    return { audioUrl };
-  };
+  return async ({ locale, transcript, signal }) =>
+    synthesizeElevenLabsSpeech({
+      text: transcript,
+      cacheScope: `split-proposal:${locale}`,
+      signal,
+    });
 }
 
 export async function POST(request: Request): Promise<Response> {

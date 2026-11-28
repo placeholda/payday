@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_PROMPT_ID,
   buildPortfolioBrief,
-  getCachedFirecrawlCitations,
   type FirecrawlCitation,
   type PortfolioBalancesSummary,
+  type PortfolioBriefContent,
   type PresetPromptId,
 } from "../portfolio/market-brief";
 import {
@@ -33,26 +33,30 @@ function readPreferredLocale(): VoiceLocale {
 export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
   const [locale, setLocaleState] = useState<VoiceLocale>(readPreferredLocale);
   const [promptId, setPromptId] = useState<PresetPromptId>(DEFAULT_PROMPT_ID);
-  const [citations, setCitations] = useState<FirecrawlCitation[]>(() =>
-    getCachedFirecrawlCitations(DEFAULT_PROMPT_ID)
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [citations, setCitations] = useState<FirecrawlCitation[]>([]);
+  const [citationSource, setCitationSource] = useState<"live" | "cache" | null>(
+    null
   );
-  const [citationSource, setCitationSource] = useState<"live" | "cache">(
-    "cache"
-  );
+  const [briefFromServer, setBriefFromServer] =
+    useState<PortfolioBriefContent | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [audioSource, setAudioSource] = useState<VoiceAudioSource>("cache");
-  const [isLoading, setIsLoading] = useState(false);
+  const [audioSource, setAudioSource] = useState<VoiceAudioSource>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>("idle");
   const [progress, setProgress] = useState(0);
   const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const speechTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const requestIdRef = useRef(0);
+  const pendingAutoPlayRef = useRef(false);
 
   const brief = useMemo(
-    () => buildPortfolioBrief({ locale, promptId, balances }),
-    [locale, promptId, balances]
+    () =>
+      briefFromServer ??
+      buildPortfolioBrief({ locale, promptId, balances, citations }),
+    [briefFromServer, locale, promptId, balances, citations]
   );
 
   const stopMediaElements = useCallback(() => {
@@ -62,77 +66,19 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
       audioRef.current.src = "";
       audioRef.current = null;
     }
-    if (speechTimerRef.current) {
-      clearInterval(speechTimerRef.current);
-      speechTimerRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
   }, []);
 
   const stopPlayback = useCallback(() => {
     stopMediaElements();
+    pendingAutoPlayRef.current = false;
     setPlaybackStatus("idle");
     setProgress(0);
   }, [stopMediaElements]);
 
-  const speakWithBrowserFallback = useCallback(
-    (transcript: string, targetLocale: VoiceLocale) => {
-      stopPlayback();
-      setAudioSource("speech");
-      setPlaybackNotice(null);
-
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        setPlaybackNotice(
-          "Audio playback is unavailable in this browser. Read the transcript below."
-        );
-        return;
-      }
-
-      const utterance = new SpeechSynthesisUtterance(transcript);
-      utterance.lang = targetLocale === "tl" ? "fil-PH" : "en-US";
-      utterance.rate = 0.98;
-
-      const estimatedMs = Math.max(8_000, transcript.length * 60);
-      const startedAt = Date.now();
-
-      utterance.onstart = () => {
-        setPlaybackStatus("playing");
-        speechTimerRef.current = setInterval(() => {
-          const elapsed = Date.now() - startedAt;
-          setProgress(Math.min(0.95, elapsed / estimatedMs));
-        }, 180);
-      };
-
-      utterance.onend = () => {
-        if (speechTimerRef.current) {
-          clearInterval(speechTimerRef.current);
-          speechTimerRef.current = null;
-        }
-        setProgress(1);
-        setPlaybackStatus("ended");
-      };
-
-      utterance.onerror = () => {
-        if (speechTimerRef.current) {
-          clearInterval(speechTimerRef.current);
-          speechTimerRef.current = null;
-        }
-        setPlaybackStatus("idle");
-        setPlaybackNotice(
-          "Voice narration interrupted. Click Listen to retry."
-        );
-      };
-
-      window.speechSynthesis.speak(utterance);
-    },
-    [stopPlayback]
-  );
-
   const playAudioUrl = useCallback(
-    (url: string, transcript: string, targetLocale: VoiceLocale) => {
-      stopPlayback();
+    (url: string) => {
+      stopMediaElements();
+      setProgress(0);
       setPlaybackNotice(null);
 
       const audio = new Audio(url);
@@ -158,7 +104,11 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
         setPlaybackStatus("ended");
       };
       audio.onerror = () => {
-        speakWithBrowserFallback(transcript, targetLocale);
+        audioRef.current = null;
+        setPlaybackStatus("idle");
+        setPlaybackNotice(
+          "Could not decode ElevenLabs audio. Click Replay to retry."
+        );
       };
 
       void audio.play().catch((err: unknown) => {
@@ -172,7 +122,7 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
         );
       });
     },
-    [stopPlayback, speakWithBrowserFallback]
+    [stopMediaElements]
   );
 
   useEffect(() => {
@@ -201,21 +151,44 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
           return;
         }
 
-        if (data.citations.length > 0) {
-          setCitations(data.citations);
-        }
+        setCitations(data.citations);
         setCitationSource(data.citationSource);
+        setBriefFromServer({
+          locale: data.locale,
+          promptId: data.promptId,
+          headline: data.headline,
+          transcript: data.transcript,
+          disclaimer: data.disclaimer,
+        });
         setAudioUrl(data.audioUrl);
-        setAudioSource(data.audioUrl ? data.audioSource : "speech");
+        setAudioSource(data.audioUrl ? data.audioSource : null);
+        setFetchError(
+          data.citations.length === 0
+            ? "No live Firecrawl citations returned. Check FIRECRAWL_API_KEY or retry."
+            : null
+        );
         setIsLoading(false);
+
+        if (pendingAutoPlayRef.current) {
+          pendingAutoPlayRef.current = false;
+          if (data.audioUrl) {
+            playAudioUrl(data.audioUrl);
+          } else {
+            setPlaybackNotice(
+              "ElevenLabs voice audio is unavailable right now. Check ELEVENLABS_API_KEY and retry."
+            );
+          }
+        }
       } catch {
         if (controller.signal.aborted || requestId !== requestIdRef.current) {
           return;
         }
-        setCitations(getCachedFirecrawlCitations(promptId));
-        setCitationSource("cache");
+        pendingAutoPlayRef.current = false;
+        setCitations([]);
+        setCitationSource(null);
         setAudioUrl(null);
-        setAudioSource("speech");
+        setAudioSource(null);
+        setFetchError("Unable to reach live Firecrawl / ElevenLabs services.");
         setIsLoading(false);
       }
     };
@@ -226,13 +199,23 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
       controller.abort();
       stopMediaElements();
     };
-  }, [locale, promptId, balances, stopMediaElements]);
+  }, [
+    locale,
+    promptId,
+    balances,
+    reloadNonce,
+    playAudioUrl,
+    stopMediaElements,
+  ]);
 
   const setLocale = useCallback(
     (nextLocale: VoiceLocale) => {
       if (nextLocale === locale) return;
       stopPlayback();
       setPlaybackNotice(null);
+      setFetchError(null);
+      setBriefFromServer(null);
+      setAudioUrl(null);
       setIsLoading(true);
       try {
         window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
@@ -249,12 +232,26 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
       if (nextPromptId === promptId) return;
       stopPlayback();
       setPlaybackNotice(null);
+      setFetchError(null);
+      setBriefFromServer(null);
+      setCitations([]);
+      setAudioUrl(null);
       setIsLoading(true);
-      setCitations(getCachedFirecrawlCitations(nextPromptId));
       setPromptId(nextPromptId);
     },
     [promptId, stopPlayback]
   );
+
+  const retry = useCallback(() => {
+    stopPlayback();
+    setPlaybackNotice(null);
+    setFetchError(null);
+    setBriefFromServer(null);
+    setCitations([]);
+    setAudioUrl(null);
+    setIsLoading(true);
+    setReloadNonce((n) => n + 1);
+  }, [stopPlayback]);
 
   const togglePlayPause = useCallback(() => {
     const currentAudio = audioRef.current;
@@ -275,39 +272,30 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
       return;
     }
 
-    if (playbackStatus === "playing") {
-      stopPlayback();
+    if (audioUrl) {
+      playAudioUrl(audioUrl);
       return;
     }
 
-    if (audioUrl) {
-      playAudioUrl(audioUrl, brief.transcript, locale);
-    } else {
-      speakWithBrowserFallback(brief.transcript, locale);
+    if (isLoading) {
+      pendingAutoPlayRef.current = true;
+      setPlaybackNotice("Generating ElevenLabs voice narration...");
+      return;
     }
-  }, [
-    audioUrl,
-    brief.transcript,
-    locale,
-    playbackStatus,
-    playAudioUrl,
-    speakWithBrowserFallback,
-    stopPlayback,
-  ]);
+
+    setPlaybackNotice(
+      "ElevenLabs voice audio is not ready. Click Retry to regenerate."
+    );
+  }, [audioUrl, isLoading, playAudioUrl]);
 
   const replay = useCallback(() => {
     if (audioUrl) {
-      playAudioUrl(audioUrl, brief.transcript, locale);
-    } else {
-      speakWithBrowserFallback(brief.transcript, locale);
+      playAudioUrl(audioUrl);
+      return;
     }
-  }, [
-    audioUrl,
-    brief.transcript,
-    locale,
-    playAudioUrl,
-    speakWithBrowserFallback,
-  ]);
+    pendingAutoPlayRef.current = true;
+    retry();
+  }, [audioUrl, playAudioUrl, retry]);
 
   return {
     locale,
@@ -317,6 +305,7 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
     citationSource,
     audioSource,
     isLoading,
+    fetchError,
     playbackStatus,
     progress,
     playbackNotice,
@@ -324,5 +313,6 @@ export function usePortfolioBrief(balances: PortfolioBalancesSummary) {
     selectPrompt,
     togglePlayPause,
     replay,
+    retry,
   };
 }
