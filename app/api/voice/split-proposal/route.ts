@@ -14,7 +14,7 @@ const ELEVENLABS_MODEL_ID = "eleven_multilingual_v2";
 // resolve in <5ms without re-hitting ElevenLabs.
 const memoryAudioCache = new Map<string, string>();
 
-function getSupabaseStorageCacheUrl(locale: VoiceLocale): string | null {
+function getCachedVoiceAudioUrl(locale: VoiceLocale): string {
   const customBase = process.env.SUPABASE_VOICE_CACHE_BASE_URL?.trim();
   if (customBase) {
     return `${customBase.replace(/\/$/, "")}/split-proposal-${locale}.mp3`;
@@ -25,7 +25,7 @@ function getSupabaseStorageCacheUrl(locale: VoiceLocale): string | null {
     return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/voice-cache/split-proposal-${locale}.mp3`;
   }
 
-  return null;
+  return `/audio/split-proposal-${locale}.mp3`;
 }
 
 function createLiveSynthesizer(): SynthesizeLiveFn | null {
@@ -114,7 +114,7 @@ export async function POST(request: Request): Promise<Response> {
 
   return handleVoiceSplitProposalRequest(forwardRequest, {
     synthesizeLive: edgeAttempted ? null : createLiveSynthesizer(),
-    getCachedAudioUrl: getSupabaseStorageCacheUrl,
+    getCachedAudioUrl: getCachedVoiceAudioUrl,
     timeoutMs: DEFAULT_VOICE_TIMEOUT_MS,
   });
 }

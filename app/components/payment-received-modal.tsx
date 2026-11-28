@@ -115,6 +115,8 @@ export function PaymentReceivedModal({
           isLoading={voice.isLoading}
           source={voice.source}
           playbackStatus={voice.playbackStatus}
+          progress={voice.progress}
+          playbackNotice={voice.playbackNotice}
           onLocaleChange={voice.setLocale}
           onTogglePlayPause={voice.togglePlayPause}
           onReplay={voice.replay}

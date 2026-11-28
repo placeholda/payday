@@ -12,6 +12,8 @@ type VoiceSplitPlayerProps = {
   isLoading: boolean;
   source: VoiceAudioSource;
   playbackStatus: PlaybackStatus;
+  progress: number;
+  playbackNotice: string | null;
   onLocaleChange: (locale: VoiceLocale) => void;
   onTogglePlayPause: () => void;
   onReplay: () => void;
@@ -32,6 +34,8 @@ export function VoiceSplitPlayer({
   isLoading,
   source,
   playbackStatus,
+  progress,
+  playbackNotice,
   onLocaleChange,
   onTogglePlayPause,
   onReplay,
@@ -103,20 +107,40 @@ export function VoiceSplitPlayer({
           className="flex h-8 flex-1 items-center gap-1 px-1"
           aria-hidden="true"
         >
-          {WAVEFORM_BARS.map((height, idx) => (
-            <span
-              key={idx}
-              style={{
-                height: isPlaying ? `${height}%` : "28%",
-                animationDelay: `${idx * 75}ms`,
-              }}
-              className={`flex-1 rounded-full transition-all duration-300 ${
-                isPlaying ? "animate-pulse bg-emerald-500" : "bg-foreground/20"
-              }`}
-            />
-          ))}
+          {WAVEFORM_BARS.map((height, idx) => {
+            const barFraction = (idx + 1) / WAVEFORM_BARS.length;
+            const isFilled = progress >= barFraction;
+            return (
+              <span
+                key={idx}
+                style={{
+                  height: isPlaying
+                    ? `${height}%`
+                    : isFilled
+                      ? `${Math.max(35, Math.round(height * 0.6))}%`
+                      : "28%",
+                  animationDelay: `${idx * 75}ms`,
+                }}
+                className={`flex-1 rounded-full transition-all duration-300 ${
+                  isPlaying
+                    ? isFilled
+                      ? "animate-pulse bg-emerald-500"
+                      : "animate-pulse bg-emerald-500/45"
+                    : isFilled
+                      ? "bg-emerald-500/70"
+                      : "bg-foreground/20"
+                }`}
+              />
+            );
+          })}
         </div>
       </div>
+
+      {playbackNotice && (
+        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+          {playbackNotice}
+        </p>
+      )}
 
       <p className="mt-3 text-xs leading-relaxed text-foreground/85">
         {proposal.transcript}

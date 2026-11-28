@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import {
   DEFAULT_VOICE_LOCALE,
   buildSplitProposal,
@@ -26,17 +33,18 @@ function readPreferredLocale(): VoiceLocale {
   }
 }
 
-function pickSpeechLang(locale: VoiceLocale): string {
-  return locale === "tl" ? "fil-PH" : "en-US";
+function getLocalFallbackAudioUrl(locale: VoiceLocale): string {
+  return `/audio/split-proposal-${locale}.mp3`;
 }
 
 export function useVoiceSplitProposal(amountRaw: bigint | null) {
   const [state, dispatch] = useReducer(voiceStateReducer, undefined, () =>
     createInitialVoiceState(readPreferredLocale())
   );
+  const [progress, setProgress] = useState(0);
+  const [playbackNotice, setPlaybackNotice] = useState<string | null>(null);
   const requestIdRef = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const usingSpeechRef = useRef(false);
 
   const proposal = useMemo(
     () =>
@@ -44,101 +52,82 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
     [amountRaw, state.locale]
   );
 
-  const stopAllPlayback = useCallback(() => {
+  const stopAudioElement = useCallback(() => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
+      audioRef.current.src = "";
       audioRef.current = null;
     }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    usingSpeechRef.current = false;
   }, []);
 
-  const speakWithBrowserFallback = useCallback(
-    (text: string, locale: VoiceLocale) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "idle" });
-        return;
-      }
-
-      window.speechSynthesis.cancel();
-      usingSpeechRef.current = true;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = pickSpeechLang(locale);
-      utterance.rate = 1.0;
-
-      utterance.onstart = () => {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "playing" });
-      };
-      utterance.onpause = () => {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
-      };
-      utterance.onresume = () => {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "playing" });
-      };
-      utterance.onend = () => {
-        usingSpeechRef.current = false;
-        dispatch({ type: "PLAYBACK_CHANGED", status: "ended" });
-      };
-      utterance.onerror = () => {
-        usingSpeechRef.current = false;
-        dispatch({ type: "PLAYBACK_CHANGED", status: "idle" });
-      };
-
-      window.speechSynthesis.speak(utterance);
-    },
-    []
-  );
-
   const startAudioPlayback = useCallback(
-    (audioUrl: string | null, transcript: string, locale: VoiceLocale) => {
-      stopAllPlayback();
+    (initialUrl: string, locale: VoiceLocale, initialAllowRetry = true) => {
+      const playUrl = (audioUrl: string, allowLocalRetry: boolean) => {
+        stopAudioElement();
+        setProgress(0);
+        setPlaybackNotice(null);
 
-      if (!audioUrl) {
-        speakWithBrowserFallback(transcript, locale);
-        return;
-      }
+        const audio = new Audio(audioUrl);
+        audio.preload = "auto";
+        audioRef.current = audio;
 
-      const audio = new Audio(audioUrl);
-      audioRef.current = audio;
+        audio.onplay = () => {
+          setPlaybackNotice(null);
+          dispatch({ type: "PLAYBACK_CHANGED", status: "playing" });
+        };
+        audio.onpause = () => {
+          if (!audio.ended) {
+            dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
+          }
+        };
+        audio.ontimeupdate = () => {
+          if (audio.duration > 0 && Number.isFinite(audio.duration)) {
+            setProgress(Math.min(1, audio.currentTime / audio.duration));
+          }
+        };
+        audio.onended = () => {
+          setProgress(1);
+          dispatch({ type: "PLAYBACK_CHANGED", status: "ended" });
+        };
+        audio.onerror = () => {
+          const localUrl = getLocalFallbackAudioUrl(locale);
+          if (allowLocalRetry && audioUrl !== localUrl) {
+            playUrl(localUrl, false);
+            return;
+          }
+          audioRef.current = null;
+          dispatch({ type: "PLAYBACK_CHANGED", status: "idle" });
+          setPlaybackNotice(
+            "Audio playback could not load. Click Replay to try again."
+          );
+        };
 
-      audio.onplay = () => {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "playing" });
-      };
-      audio.onpause = () => {
-        if (!audio.ended) {
+        void audio.play().catch((err: unknown) => {
+          const isAutoplayBlocked =
+            err instanceof DOMException && err.name === "NotAllowedError";
           dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
-        }
-      };
-      audio.onended = () => {
-        dispatch({ type: "PLAYBACK_CHANGED", status: "ended" });
-      };
-      audio.onerror = () => {
-        // If cached MP3 URL isn't populated yet, fall back to browser TTS seamlessly.
-        audioRef.current = null;
-        dispatch({ type: "FALLBACK_TO_SPEECH" });
-        speakWithBrowserFallback(transcript, locale);
+          setPlaybackNotice(
+            isAutoplayBlocked
+              ? "Browser blocked autoplay \u2014 click Play to listen."
+              : "Click Play to start voice narration."
+          );
+        });
       };
 
-      void audio.play().catch(() => {
-        // Browser autoplay blocked or unsupported stream; keep paused for manual Play.
-        dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
-      });
+      playUrl(initialUrl, initialAllowRetry);
     },
-    [stopAllPlayback, speakWithBrowserFallback]
+    [stopAudioElement]
   );
 
   useEffect(() => {
     if (amountRaw === null) {
-      stopAllPlayback();
+      stopAudioElement();
       return;
     }
 
     const requestId = ++requestIdRef.current;
     const locale = state.locale;
-    const localProposal = buildSplitProposal(amountRaw, locale);
     const controller = new AbortController();
 
     dispatch({ type: "FETCH_STARTED", requestId, locale });
@@ -164,21 +153,29 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
           return;
         }
 
+        const resolvedUrl = data.audioUrl || getLocalFallbackAudioUrl(locale);
         dispatch({
           type: "FETCH_SUCCEEDED",
           requestId,
           locale,
-          audioUrl: data.audioUrl,
-          source: data.audioUrl ? data.source : "speech",
+          audioUrl: resolvedUrl,
+          source: data.source,
         });
 
-        startAudioPlayback(data.audioUrl, data.transcript, locale);
+        startAudioPlayback(resolvedUrl, locale);
       } catch {
         if (controller.signal.aborted || requestId !== requestIdRef.current) {
           return;
         }
-        dispatch({ type: "FETCH_FAILED", requestId });
-        startAudioPlayback(null, localProposal.transcript, locale);
+        const localUrl = getLocalFallbackAudioUrl(locale);
+        dispatch({
+          type: "FETCH_SUCCEEDED",
+          requestId,
+          locale,
+          audioUrl: localUrl,
+          source: "cache",
+        });
+        startAudioPlayback(localUrl, locale, false);
       }
     };
 
@@ -186,13 +183,15 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
 
     return () => {
       controller.abort();
-      stopAllPlayback();
+      stopAudioElement();
     };
-  }, [amountRaw, state.locale, startAudioPlayback, stopAllPlayback]);
+  }, [amountRaw, state.locale, startAudioPlayback, stopAudioElement]);
 
   const setLocale = useCallback(
     (nextLocale: VoiceLocale) => {
-      stopAllPlayback();
+      stopAudioElement();
+      setProgress(0);
+      setPlaybackNotice(null);
       try {
         window.localStorage.setItem(LOCALE_STORAGE_KEY, nextLocale);
       } catch {
@@ -200,51 +199,51 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
       }
       dispatch({ type: "SET_LOCALE", locale: nextLocale });
     },
-    [stopAllPlayback]
+    [stopAudioElement]
   );
 
   const togglePlayPause = useCallback(() => {
     if (!proposal) return;
 
-    if (audioRef.current) {
-      if (audioRef.current.paused || audioRef.current.ended) {
-        if (audioRef.current.ended) {
-          audioRef.current.currentTime = 0;
+    const currentAudio = audioRef.current;
+    if (currentAudio) {
+      if (currentAudio.paused || currentAudio.ended) {
+        if (currentAudio.ended) {
+          currentAudio.currentTime = 0;
+          setProgress(0);
         }
-        void audioRef.current.play().catch(() => {
+        setPlaybackNotice(null);
+        void currentAudio.play().catch(() => {
           dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
+          setPlaybackNotice("Unable to start audio playback in this browser.");
         });
       } else {
-        audioRef.current.pause();
+        currentAudio.pause();
       }
       return;
     }
 
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      if (state.playbackStatus === "playing") {
-        window.speechSynthesis.pause();
-        dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
-        return;
-      }
-      if (state.playbackStatus === "paused" && usingSpeechRef.current) {
-        window.speechSynthesis.resume();
-        dispatch({ type: "PLAYBACK_CHANGED", status: "playing" });
-        return;
-      }
-    }
-
-    startAudioPlayback(state.audioUrl, proposal.transcript, state.locale);
-  }, [
-    proposal,
-    state.audioUrl,
-    state.locale,
-    state.playbackStatus,
-    startAudioPlayback,
-  ]);
+    const url = state.audioUrl || getLocalFallbackAudioUrl(state.locale);
+    startAudioPlayback(url, state.locale);
+  }, [proposal, state.audioUrl, state.locale, startAudioPlayback]);
 
   const replay = useCallback(() => {
     if (!proposal) return;
-    startAudioPlayback(state.audioUrl, proposal.transcript, state.locale);
+
+    const currentAudio = audioRef.current;
+    if (currentAudio) {
+      currentAudio.currentTime = 0;
+      setProgress(0);
+      setPlaybackNotice(null);
+      void currentAudio.play().catch(() => {
+        dispatch({ type: "PLAYBACK_CHANGED", status: "paused" });
+        setPlaybackNotice("Unable to replay audio in this browser.");
+      });
+      return;
+    }
+
+    const url = state.audioUrl || getLocalFallbackAudioUrl(state.locale);
+    startAudioPlayback(url, state.locale);
   }, [proposal, state.audioUrl, state.locale, startAudioPlayback]);
 
   return {
@@ -253,6 +252,8 @@ export function useVoiceSplitProposal(amountRaw: bigint | null) {
     isLoading: state.isLoading,
     source: state.source,
     playbackStatus: state.playbackStatus,
+    progress,
+    playbackNotice,
     setLocale,
     togglePlayPause,
     replay,
