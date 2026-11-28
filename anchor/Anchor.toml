@@ -6,6 +6,7 @@ skip-lint = false
 
 [programs.devnet]
 vault = "JghiDU6ZpYYvN29HJGx18CHhNbCHb5syNS625urt49H"
+payday_protocol = "D6whDvwDx7kt8CDswi3S5GLwRWUzbZC9hCE4rR7hfe5R"
 
 [provider]
 cluster = "devnet"

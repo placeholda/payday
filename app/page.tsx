@@ -7,6 +7,8 @@ import { useActiveWallet } from "./lib/wallet/use-active-wallet";
 import { formatWalletOrigin } from "./lib/wallet/active-wallet";
 import { useBalance } from "./lib/hooks/use-balance";
 import { useUsdcPaymentListener } from "./lib/hooks/use-usdc-payment-listener";
+import { usePaydaySplit } from "./lib/hooks/use-payday-split";
+import { ellipsify } from "./lib/explorer";
 import { lamportsToSolString } from "./lib/lamports";
 import { formatUsdcAmount } from "./lib/salary/spl-token";
 import { useSolanaClient } from "./lib/solana-client-context";
@@ -74,6 +76,7 @@ function ConnectedPanel() {
   const address = active?.address;
   const balance = useBalance(address);
   const salary = useUsdcPaymentListener(address);
+  const paydaySplit = usePaydaySplit(address);
   const [copied, setCopied] = useState(false);
 
   if (!active || !address) return null;
@@ -173,11 +176,70 @@ function ConnectedPanel() {
             <span className="ml-1 text-sm font-normal">SOL</span>
           </p>
         </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border-low pt-4">
+          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-muted">
+              Protected Savings (mTBILL)
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
+              {paydaySplit.mtbillBalanceRaw != null
+                ? formatUsdcAmount(paydaySplit.mtbillBalanceRaw)
+                : "\u2014"}
+              <span className="ml-1 text-xs font-normal text-muted">
+                mTBILL
+              </span>
+            </p>
+          </div>
+          <div className="rounded-xl bg-cream/50 px-3.5 py-2.5">
+            <p className="text-[11px] font-medium text-muted">
+              Micro-Investing (mSPY)
+            </p>
+            <p className="mt-0.5 font-mono text-lg font-bold tabular-nums">
+              {paydaySplit.mspyBalanceRaw != null
+                ? formatUsdcAmount(paydaySplit.mspyBalanceRaw)
+                : "\u2014"}
+              <span className="ml-1 text-xs font-normal text-muted">mSPY</span>
+            </p>
+          </div>
+        </div>
       </div>
+
+      {paydaySplit.latestReceipt && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 px-5 py-4 text-sm">
+          <div>
+            <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Latest Atomic Split Confirmed
+            </p>
+            <p className="text-xs text-muted">
+              ${paydaySplit.latestReceipt.cashOutUsdc} USDC cash-out ·{" "}
+              {paydaySplit.latestReceipt.savingsMtbill} mTBILL ·{" "}
+              {paydaySplit.latestReceipt.investMspy} mSPY (
+              {ellipsify(paydaySplit.latestReceipt.signature, 6)})
+            </p>
+          </div>
+          <a
+            href={getExplorerUrl(`/tx/${paydaySplit.latestReceipt.signature}`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            View on Solana Explorer
+          </a>
+        </div>
+      )}
 
       <PaymentReceivedModal
         payment={salary.receivedPayment}
-        onDismiss={salary.dismissPayment}
+        isExecuting={paydaySplit.isExecuting}
+        executionError={paydaySplit.executionError}
+        receipt={paydaySplit.modalReceipt}
+        onConfirmSplit={(amountRaw) => {
+          void paydaySplit.executeSplit(amountRaw);
+        }}
+        onDismiss={() => {
+          paydaySplit.dismissModalReceipt();
+          salary.dismissPayment();
+        }}
       />
     </section>
   );
