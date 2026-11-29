@@ -87,8 +87,8 @@ When a **$400 USDC** milestone lands in a freelancer's wallet, **one atomic Sola
 | Asset                                   | Target Track                                 | Constraint                             | Link                                                       |
 | :-------------------------------------- | :------------------------------------------- | :------------------------------------- | :--------------------------------------------------------- |
 | **Live Web App (Vercel SSL)**           | All Tracks                                   | Public HTTPS URL verified in incognito | https://payday-alpha-one.vercel.app |
-| **Video 1: Solana Technical Deep-Dive** | Solana Overall ($5,000) + DeFi / AI Sponsors | 2m30s max (under 3m limit)             | https://youtu.be/OfLLvqi4iMo                       |
-| **Video 2: Pollar Payments & Cash-Out** | Pollar Track ($500)                          | 1m30s max (strictly under 2m limit)    | https://youtu.be/7RpmeqyzJkg                       |
+| **Video 1: Solana Technical Deep-Dive** | Solana Overall ($5,000) + DeFi / AI Sponsors | 2m30s max (under 3m limit)             |                     https://youtu.be/7RpmeqyzJkg     |
+| **Video 2: Pollar Payments & Cash-Out** | Pollar Track ($500)                          | 1m30s max (strictly under 2m limit)    | https://youtu.be/OfLLvqi4iMo     |
 
 ---
 
