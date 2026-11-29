@@ -7,7 +7,8 @@ const DEFAULT_VOICE_ID = "EXAVITQu4vr4xnSDxMaL"; // Sarah (multilingual)
 const DEFAULT_MODEL_ID = "eleven_multilingual_v2";
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
 };
 
 type VoiceLocale = "tl" | "en";

@@ -20,7 +20,9 @@ import {
 } from "./handler";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
+const EDGE_BRIEF_TIMEOUT_MS = 12_000;
 const FIRECRAWL_CACHE_TTL_MS = 5 * 60 * 1000;
 const SUPABASE_CACHE_READ_TIMEOUT_MS = 350;
 
@@ -233,7 +235,7 @@ export async function POST(request: Request): Promise<Response> {
             Authorization: `Bearer ${supabaseAnonKey}`,
           },
           body: rawBody,
-          signal: AbortSignal.timeout(DEFAULT_BRIEF_TIMEOUT_MS),
+          signal: AbortSignal.timeout(EDGE_BRIEF_TIMEOUT_MS),
         }
       );
       if (edgeRes.ok) {

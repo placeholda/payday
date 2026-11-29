@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useMemo,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from "react";
 import { PollarProvider, usePollar } from "@pollar/react";
@@ -65,10 +66,22 @@ function PollarBridge({ children }: PropsWithChildren) {
   );
 }
 
+const emptySubscribe = () => () => {};
+
 export function PollarAuthProvider({ children }: PropsWithChildren) {
-  if (!POLLAR_PUBLISHABLE_KEY) {
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+
+  if (!POLLAR_PUBLISHABLE_KEY || !isClient) {
     return (
-      <PollarAuthContext.Provider value={DISABLED}>
+      <PollarAuthContext.Provider
+        value={
+          POLLAR_PUBLISHABLE_KEY ? { ...DISABLED, enabled: true } : DISABLED
+        }
+      >
         {children}
       </PollarAuthContext.Provider>
     );

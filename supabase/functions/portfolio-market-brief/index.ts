@@ -13,9 +13,7 @@ const CORS_HEADERS = {
 
 type VoiceLocale = "tl" | "en";
 type PresetPromptId =
-  | "portfolio-move"
-  | "inflation-savings"
-  | "fed-rate-impact";
+  "portfolio-move" | "inflation-savings" | "fed-rate-impact";
 
 type Citation = {
   id: string;
