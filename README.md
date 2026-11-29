@@ -41,8 +41,7 @@ When a **$400 USDC** milestone lands in a freelancer's wallet, **one atomic Sola
 | Dual onboarding via Wallet Standard (Phantom/Solflare/Backpack) and Pollar Social Login (Google / Email OTP) | Pollar off-ramp uses live `@pollar/core` when `POLLAR_SECRET_KEY` is set, with deterministic Devnet sandbox fallback otherwise.      |
 | Bilingual English & Tagalog voice narration via ElevenLabs (`@elevenlabs/elevenlabs-js`)                     | Enforces a strict 1.5s timeout with cache-aside fallback to Supabase Storage and bundled MP3s so demos never stall.                  |
 | Live Firecrawl `/v1/search` financial citations synchronized with an ElevenLabs daily market brief           | Cached in Supabase PostgreSQL (`market_brief_citations`) to protect API keys and prevent rate-limit failures.                        |
-| 60 Vitest unit/contract tests + 7 LiteSVM Anchor Rust tests passing locally                                  | Live Vercel URL and final demo video links are pending final portal freeze (see [Submission Assets](#live-demo--submission-videos)). |
-
+| 60 Vitest unit/contract tests + 7 LiteSVM Anchor Rust tests passing locally                                  | Live on Vercel at [payday-alpha-one.vercel.app](https://payday-alpha-one.vercel.app), with demo videos in [Submission Assets](#live-demo--submission-videos). Still Devnet only. |
 <details>
 <summary><strong>Contents — the product, the architecture, the receipts</strong></summary>
 
