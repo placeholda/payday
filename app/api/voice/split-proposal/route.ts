@@ -11,13 +11,25 @@ import {
 
 export const runtime = "nodejs";
 
+function getSupabaseConfig(): { url: string | null; key: string | null } {
+  const url =
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    null;
+  const key =
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    null;
+  return { url, key };
+}
+
 function getCachedVoiceAudioUrl(locale: VoiceLocale): string {
   const customBase = process.env.SUPABASE_VOICE_CACHE_BASE_URL?.trim();
   if (customBase) {
     return `${customBase.replace(/\/$/, "")}/split-proposal-${locale}.mp3`;
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  const { url: supabaseUrl } = getSupabaseConfig();
   if (supabaseUrl) {
     return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/voice-cache/split-proposal-${locale}.mp3`;
   }
@@ -37,8 +49,7 @@ function createLiveSynthesizer(): SynthesizeLiveFn | null {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const supabaseUrl = process.env.SUPABASE_URL?.trim();
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY?.trim();
+  const { url: supabaseUrl, key: supabaseAnonKey } = getSupabaseConfig();
 
   let forwardRequest = request;
   let edgeAttempted = false;
