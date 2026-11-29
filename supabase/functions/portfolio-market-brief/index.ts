@@ -154,6 +154,7 @@ Deno.serve(async (req: Request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const firecrawlKey = Deno.env.get("FIRECRAWL_API_KEY");
   const elevenLabsKey = Deno.env.get("ELEVENLABS_API_KEY");
   const voiceId = Deno.env.get("ELEVENLABS_VOICE_ID") || DEFAULT_VOICE_ID;
@@ -190,7 +191,7 @@ Deno.serve(async (req: Request) => {
           if (!title || !parsed) return [];
           return [
             {
-              id: `fc-edge-${idx + 1}`,
+              id: `fc-${promptId}-${idx + 1}`,
               headline: title,
               domain: parsed.hostname.replace(/^www\./, ""),
               url: parsed.toString(),
@@ -207,6 +208,34 @@ Deno.serve(async (req: Request) => {
         if (items.length > 0) {
           citations = items;
           citationSource = "live";
+
+          if (supabaseUrl && supabaseServiceRoleKey) {
+            const scrapedAt = new Date().toISOString();
+            const rows = items.map((item) => ({
+              id: item.id,
+              prompt_id: promptId,
+              headline: item.headline,
+              domain: item.domain,
+              url: item.url,
+              published_at: item.publishedAt,
+              summary: item.summary,
+              asset_tag: item.assetTag,
+              scraped_at: scrapedAt,
+            }));
+            void fetch(`${supabaseUrl}/rest/v1/market_brief_citations`, {
+              method: "POST",
+              headers: {
+                apikey: supabaseServiceRoleKey,
+                Authorization: `Bearer ${supabaseServiceRoleKey}`,
+                "Content-Type": "application/json",
+                Prefer: "resolution=merge-duplicates",
+              },
+              body: JSON.stringify(rows),
+              signal: AbortSignal.timeout(1500),
+            }).catch(() => {
+              // Best-effort write-through cache; ignore transient DB errors.
+            });
+          }
         }
       }
     } catch {

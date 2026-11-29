@@ -17,3 +17,6 @@ file_size_limit = "10MiB"
 
 [functions.voice-split-proposal]
 verify_jwt = false
+
+[functions.portfolio-market-brief]
+verify_jwt = false
